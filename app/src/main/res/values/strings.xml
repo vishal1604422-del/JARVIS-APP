@@ -1,1 +1,4 @@
-
+<resources>
+  <string name="app_name">JARVIS</string>
+  <string name="a11y_desc">Lets JARVIS read the screen and tap, type and scroll when you ask. Password, banking and Settings apps are never read.</string>
+</resources>
