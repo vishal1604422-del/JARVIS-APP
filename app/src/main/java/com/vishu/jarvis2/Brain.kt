@@ -8,6 +8,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -28,7 +29,9 @@ object Brain {
     private val main = Handler(Looper.getMainLooper())
     val listeners = ArrayList<(String) -> Unit>()
     var state = "Standby"; var lastU = ""; var lastA = ""
-    var on = false; var speaking = false
+    @Volatile var on = false
+    @Volatile var speaking = false
+    @Volatile var busy = false
     private var awake = false; private var wasFar = false; private var errs = 0
     private var tts: TextToSpeech? = null; private var ttsReady = false
     private var sr: SpeechRecognizer? = null
@@ -54,6 +57,14 @@ object Brain {
         return arr("routines")
     }
     fun saveRoutines(a: JSONArray) { p().edit().putString("routines", a.toString()).apply() }
+    private fun routineFor(t: String): String? {
+        val tl = t.lowercase(); val rs = routines()
+        for (i in 0 until rs.length()) {
+            val o = rs.getJSONObject(i); val n = o.getString("name").lowercase()
+            if (n.isNotEmpty() && tl.contains(n) && tl.length < n.length + 22) return o.getString("steps")
+        }
+        return null
+    }
 
     fun init(c: Context) {
         if (::app.isInitialized) return
@@ -85,20 +96,31 @@ object Brain {
     }
     fun unmuteBeeps() { if (::app.isInitialized && !on) beeps(false) }
 
+    private fun earMode() = Llm.sttMode() != "android"
+
     fun start() {
         if (on) return
-        on = true; errs = 0
-        if (flag("quiet", true)) beeps(true)
-        changeState("Listening"); listen()
+        on = true; errs = 0; busy = false
+        if (earMode()) {
+            val src = if (flag("talkover", false)) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+            Ear.start(src, { on && !busy && !(speaking && !flag("talkover", false)) }, { pcm -> onUtterance(pcm) },
+                { m -> main.post { lastA = m; on = false; changeState("Standby") } })
+        } else if (flag("quiet", true)) beeps(true)
+        changeState("Listening")
+        if (!earMode()) listen()
     }
     fun stop() {
-        on = false; speaking = false; main.removeCallbacks(watch); unreg(); tts?.stop(); beeps(false)
+        on = false; speaking = false; busy = false; main.removeCallbacks(watch); unreg(); tts?.stop(); beeps(false); Ear.stop()
         main.post { sr?.destroy(); sr = null }
         changeState("Standby")
     }
-    fun pause(): String { on = false; beeps(false); main.post { sr?.cancel() }; return "Paused" }
+    fun pause(): String { on = false; beeps(false); Ear.stop(); main.post { sr?.cancel() }; return "Paused" }
     fun interrupt() { main.post { tts?.stop(); finishSpeak() } }
 
+    private fun idle() { busy = false; if (on) changeState("Listening") }
+    private fun resume() { if (earMode()) idle() else listen() }
+
+    // ---------- phone's own recognizer (fallback) ----------
     private fun newSr() {
         sr?.destroy()
         sr = SpeechRecognizer.createSpeechRecognizer(app)
@@ -131,6 +153,7 @@ object Brain {
 
     private fun listen() {
         main.post {
+            if (earMode()) return@post
             if (!on || (speaking && !flag("talkover", false))) return@post
             if (!SpeechRecognizer.isRecognitionAvailable(app)) {
                 lastA = "Speech recognition is not available. Install or enable the Google app."; on = false; changeState("Standby"); return@post
@@ -147,17 +170,57 @@ object Brain {
         }
     }
 
-    private fun spoken(t0: String) {
-        var t = t0
-        if (flag("wake", false)) {
-            val re = Regex("(hey |ok )?(jarvis|जारविस|जार्विस|जर्विस)", RegexOption.IGNORE_CASE)
-            if (!awake) {
-                if (!re.containsMatchIn(t)) { listen(); return }
-                t = re.replace(t, "").trim { it == ' ' || it == ',' || it == '.' }
-                if (t.isEmpty()) { awake = true; speak("Yes?"); return }
-            }
-            awake = false
+    // ---------- always-on mic: one utterance at a time ----------
+    private fun onUtterance(pcm: ByteArray) {
+        if (busy || !on) return
+        busy = true; changeState("Thinking")
+        Thread {
+            try {
+                val c = Llm.load(); val wav = Ear.wav(pcm)
+                if (Llm.sttMode() == "gemini") {
+                    val raw = Llm.ask(c, hist.toList() + ("user" to "(voice message)"), JarvisService.i?.screenText(), mem(), flag("friendly", true), flag("autosend", true), wav)
+                    val j = Llm.parse(raw)
+                    val h = j?.optString("heard", "") ?: ""; val say = j?.optString("say", "") ?: ""; val acts = j?.optJSONArray("actions")
+                    main.post { onHeard(h, say, acts) }
+                } else {
+                    val text = Llm.transcribe(c, wav)
+                    main.post { if (text.isBlank()) idle() else spoken(text) }
+                }
+            } catch (e: Exception) { main.post { fail(e, "(voice)") } }
+        }.start()
+    }
+
+    private fun onHeard(h: String, say: String, acts: JSONArray?) {
+        if (h.isBlank()) { idle(); return }
+        val t = wake(h)
+        if (t == null) { idle(); return }
+        if (t.isEmpty()) return
+        val q = Tools.quick(t)
+        if (q != null) { if (q.isEmpty()) idle() else done(t, q); return }
+        val steps = routineFor(t)
+        if (steps != null) { runRoutine(t, steps); return }
+        val reply = say.ifBlank { "Okay" }
+        hist.add("user" to t); hist.add("model" to reply)
+        done(t, reply); runActs(acts)
+    }
+
+    /** null = ignore this sentence, "" = already handled, otherwise the text to act on. */
+    private fun wake(t0: String): String? {
+        if (!flag("wake", false)) return t0
+        val re = Regex("(hey |ok )?(jarvis|जारविस|जार्विस|जर्विस)", RegexOption.IGNORE_CASE)
+        if (!awake) {
+            if (!re.containsMatchIn(t0)) return null
+            val t = re.replace(t0, "").trim { it == ' ' || it == ',' || it == '.' }
+            if (t.isEmpty()) { awake = true; speak("Yes?"); return "" }
+            awake = false; return t
         }
+        awake = false; return t0
+    }
+
+    private fun spoken(t0: String) {
+        val t = wake(t0)
+        if (t == null) { resume(); return }
+        if (t.isEmpty()) return
         submit(t)
     }
 
@@ -165,16 +228,14 @@ object Brain {
         val was = speaking
         if (was) interrupt()
         val q = Tools.quick(t)
-        if (q != null) { if (q.isEmpty()) { if (!was) listen() } else done(t, q); return }
-        val tl = t.lowercase(); val rs = routines()
-        for (i in 0 until rs.length()) {
-            val o = rs.getJSONObject(i); val n = o.getString("name").lowercase()
-            if (n.isNotEmpty() && tl.contains(n) && tl.length < n.length + 22) { runRoutine(t, o.getString("steps")); return }
-        }
+        if (q != null) { if (q.isEmpty()) { if (!was) resume() } else done(t, q); return }
+        val steps = routineFor(t)
+        if (steps != null) { runRoutine(t, steps); return }
         ask(t, t)
     }
 
     private fun runRoutine(shown: String, steps: String) {
+        busy = true
         Thread {
             val facts = ArrayList<String>(); val rest = ArrayList<String>()
             for (s in steps.split(';').map { it.trim() }.filter { it.isNotEmpty() }) {
@@ -195,28 +256,42 @@ object Brain {
         speak(a)
     }
 
+    private fun fail(e: Exception, shown: String) {
+        val m = e.message ?: "unknown"
+        val code = (e as? HttpErr)?.code ?: 0
+        val msg = when {
+            code == 429 || code == 500 || code == 502 || code == 503 || code == 504 -> "The AI is busy right now. I tried a few times. Try again in a moment, or switch the AI engine in Settings."
+            code == 401 || code == 403 || m.contains("API key", true) -> "The AI key was rejected. Open Settings, AI engine, and enter a working key."
+            code == 404 -> "That model name was not found. Open Settings, AI engine, and check the model."
+            else -> "Error: $m"
+        }
+        done(shown, msg)
+    }
+
     private fun ask(shown: String, prompt: String) {
-        changeState("Thinking")
+        busy = true; changeState("Thinking")
         Thread {
             try {
                 hist.add("user" to prompt)
-                val raw = Gemini.ask(key(), hist, JarvisService.i?.screenText(), mem(), flag("friendly", true), flag("autosend", true))
-                var say = raw; var acts: JSONArray? = null
-                try {
-                    val j = JSONObject(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-                    say = j.optString("say", raw); acts = j.optJSONArray("actions")
-                } catch (e: Exception) {}
+                val raw = Llm.ask(Llm.load(), hist.toList(), JarvisService.i?.screenText(), mem(), flag("friendly", true), flag("autosend", true))
+                val j = Llm.parse(raw)
+                val say = if (j == null) raw else j.optString("say", "").ifBlank { "Okay" }
                 hist.add("model" to say)
                 main.post { done(shown, say) }
-                if (acts != null) for (i in 0 until acts.length()) {
-                    Thread.sleep(1000); act(acts.getJSONObject(i).optString("type"), acts.getJSONObject(i).optString("arg"))
-                }
+                runActs(j?.optJSONArray("actions"))
             } catch (e: Exception) {
                 if (hist.lastOrNull()?.first == "user") hist.removeAt(hist.lastIndex)
-                val m = e.message ?: "unknown"
-                val bad = m.contains("API key", true)
-                if (bad) p().edit().remove("key").apply()
-                main.post { done(shown, if (bad) "Your Gemini key was rejected. Close and reopen the app to enter a new one." else "Error: $m") }
+                main.post { fail(e, shown) }
+            }
+        }.start()
+    }
+
+    private fun runActs(acts: JSONArray?) {
+        if (acts == null || acts.length() == 0) return
+        Thread {
+            for (i in 0 until acts.length()) {
+                Thread.sleep(1000)
+                try { act(acts.getJSONObject(i).optString("type"), acts.getJSONObject(i).optString("arg")) } catch (e: Exception) { notice("Action failed: " + e.message) }
             }
         }.start()
     }
@@ -266,7 +341,7 @@ object Brain {
     }
 
     private fun finishSpeak() {
-        main.removeCallbacks(watch); speaking = false; unreg()
+        main.removeCallbacks(watch); speaking = false; busy = false; unreg()
         if (on) { changeState("Listening"); listen() } else changeState("Standby")
     }
 
