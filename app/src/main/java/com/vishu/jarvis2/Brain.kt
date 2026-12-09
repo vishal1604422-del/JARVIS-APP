@@ -68,13 +68,13 @@ object Brain {
     }
 
     private fun notifyUi() { main.post { listeners.toList().forEach { it(state) } } }
-    private fun setState(s: String) { state = s; notifyUi() }
+    private fun changeState(s: String) { state = s; notifyUi() }
 
-    fun start() { if (on) return; on = true; setState("Listening"); listen() }
+    fun start() { if (on) return; on = true; changeState("Listening"); listen() }
     fun stop() {
         on = false; speaking = false; main.removeCallbacks(watch); unreg(); tts?.stop()
         main.post { sr?.destroy(); sr = null }
-        setState("Standby")
+        changeState("Standby")
     }
     fun interrupt() { main.post { tts?.stop(); finishSpeak() } }
 
@@ -82,7 +82,7 @@ object Brain {
         main.post {
             if (!on || (speaking && !flag("talkover", false))) return@post
             if (!SpeechRecognizer.isRecognitionAvailable(app)) {
-                lastA = "Speech recognition is not available. Install or enable the Google app."; on = false; setState("Standby"); return@post
+                lastA = "Speech recognition is not available. Install or enable the Google app."; on = false; changeState("Standby"); return@post
             }
             sr?.destroy(); sr = SpeechRecognizer.createSpeechRecognizer(app)
             sr?.setRecognitionListener(object : RecognitionListener {
@@ -91,7 +91,7 @@ object Brain {
                     if (t.isNullOrBlank()) listen() else spoken(t)
                 }
                 override fun onError(e: Int) {
-                    if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { lastA = "Microphone permission needed."; on = false; setState("Standby") }
+                    if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { lastA = "Microphone permission needed."; on = false; changeState("Standby") }
                     else main.postDelayed({ listen() }, 700)
                 }
                 override fun onReadyForSpeech(p: Bundle?) {}
@@ -158,7 +158,7 @@ object Brain {
     }
 
     private fun ask(shown: String, prompt: String) {
-        setState("Thinking")
+        changeState("Thinking")
         Thread {
             try {
                 hist.add("user" to prompt)
@@ -205,7 +205,7 @@ object Brain {
 
     fun speak(t: String) {
         main.post {
-            speaking = true; setState("Speaking")
+            speaking = true; changeState("Speaking")
             val e = tts
             if (!ttsReady || e == null) {
                 lastA = t + "\n(Voice engine not ready. Install Google Speech Services.)"; finishSpeak(); return@post
@@ -222,7 +222,7 @@ object Brain {
 
     private fun finishSpeak() {
         main.removeCallbacks(watch); speaking = false; unreg()
-        if (on) { setState("Listening"); listen() } else setState("Standby")
+        if (on) { changeState("Listening"); listen() } else changeState("Standby")
     }
 
     private fun reg() {
@@ -232,4 +232,3 @@ object Brain {
     }
     private fun unreg() { sm?.unregisterListener(prox) }
 }
-
