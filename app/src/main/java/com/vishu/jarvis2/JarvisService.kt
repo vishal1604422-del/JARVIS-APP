@@ -40,6 +40,8 @@ class JarvisService : AccessibilityService() {
         return n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
+    fun tapAny(labels: List<String>): Boolean = labels.any { tap(it) }
+
     fun type(text: String): Boolean {
         val root = safe(rootInActiveWindow) ?: return false
         val f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
@@ -65,4 +67,3 @@ class JarvisService : AccessibilityService() {
         else -> false
     }
 }
-
