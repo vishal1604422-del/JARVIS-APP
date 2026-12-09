@@ -63,8 +63,8 @@ class MainActivity : Activity() {
 
     private fun shell() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(0, dp(28), 0, 0) }
-        content = FrameLayout(this)
-        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        val fl = FrameLayout(this); content = fl
+        root.addView(fl, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this)
         listOf("Home", "Automations", "Activity", "Settings").forEachIndexed { i, n -> nav.addView(btn(n) { show(i) }, LinearLayout.LayoutParams(0, -2, 1f)) }
         root.addView(nav); setContentView(root); show(0)
@@ -84,23 +84,23 @@ class MainActivity : Activity() {
         val head = LinearLayout(this)
         head.addView(tv("JARVIS", 18f), LinearLayout.LayoutParams(0, -2, 1f)); head.addView(tv("● Gemini", 12f, CY))
         c.addView(head)
-        orbV = OrbView(this); c.addView(orbV, LinearLayout.LayoutParams(-1, 0, 1f))
+        val ov = OrbView(this); orbV = ov; c.addView(ov, LinearLayout.LayoutParams(-1, 0, 1f))
         orbV?.setOnClickListener { if (Brain.speaking) Brain.interrupt() }
-        hState = tv("Standby", 28f); c.addView(hState)
+        val hs = tv("Standby", 28f); hState = hs; c.addView(hs)
         c.addView(tv("Talk any time, in English, Hindi or Hinglish.", 12f, GR))
         val chips = LinearLayout(this)
         listOf("torch", "battery", "time", "pause").forEach { n -> chips.addView(btn(n.replaceFirstChar { it.uppercase() }) { Brain.submit(n) }, LinearLayout.LayoutParams(0, -2, 1f)) }
         c.addView(chips)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        hU = tv("", 13f, CY); hA = tv("", 14f); box.addView(hU); box.addView(hA)
+        val u1 = tv("", 13f, CY); val a1 = tv("", 14f); hU = u1; hA = a1; box.addView(u1); box.addView(a1)
         c.addView(scroll(box), LinearLayout.LayoutParams(-1, dp(120)))
         val row = LinearLayout(this)
         val et = EditText(this).apply { hint = "Type to JARVIS…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         row.addView(et, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(btn("Send") { val t = et.text.toString().trim(); if (t.isNotEmpty()) { et.setText(""); Brain.submit(t) } })
         c.addView(row)
-        startB = btn("Start") { if (Brain.on) stopVoice() else startVoice() }
-        c.addView(startB)
+        val sb = btn("Start") { if (Brain.on) stopVoice() else startVoice() }
+        startB = sb; c.addView(sb)
         return c
     }
 
