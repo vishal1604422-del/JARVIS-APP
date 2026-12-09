@@ -52,9 +52,44 @@ object Tools {
         if (short && has(l, "battery|बैटरी")) return battery()
         if (short && has(l, "kitne baje|कितने बजे|^time(\\s|\\?|$)|what time|what's the time|samay|समय|टाइम क्या|टाइम बताओ") && !has(l, "timer|alarm")) return "It's " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
         if (short && has(l, "\\bdate\\b|tarikh|तारीख|aaj ka din|which day|कौन सा दिन")) return "Today is " + SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
+        waLocal(l)?.let { return it }
+        callLocal(l)?.let { return it }
         val m = Regex("^(?:open|launch|start)\\s+(.+)$").find(l)
             ?: Regex("^(.+?)\\s+(?:kholo|khol do|khol de|chalu karo|chalu kar do|open karo|खोलो|खोल दो|चालू करो|चालू कर दो)$").find(l)
         if (m != null && m.groupValues[1].length < 30) { val n = m.groupValues[1]; if (openApp(n)) return "Opening $n" }
+        return null
+    }
+
+
+    private val waRe = listOf(
+        Regex("^(?:send )?(?:whatsapp|व्हाट्सएप|वाट्सएप|व्हाट्सऐप|वॉट्सऐप|वॉट्सएप)(?: message| msg)?(?: to)?\\s+(.+?)\\s+(?:ko|को)\\s+(?:bolo|bol do|bhejo|bhej do|likho|message|msg|बोलो|बोल दो|भेजो|भेज दो|लिखो|मैसेज)\\s+(.+)$"),
+        Regex("^(?:whatsapp|व्हाट्सएप|वाट्सएप|व्हाट्सऐप|वॉट्सऐप|वॉट्सएप)\\s+(.+?)\\s+(?:ko|को)\\s+(.+?)\\s+(?:bolo|bol do|bhejo|bhej do|likho|बोलो|बोल दो|भेजो|भेज दो|लिखो)$"),
+        Regex("^(?:send (?:a )?message to|message|msg|text) (.+?)(?: saying| that| on whatsapp)\\s+(.+)$")
+    )
+    private val callRe = listOf(
+        Regex("^(?:call|phone|dial)\\s+(.+)$"),
+        Regex("^(.+?)\\s+(?:ko|को)\\s+(?:call|phone|कॉल|फोन|फ़ोन)\\s*(?:karo|kar do|kardo|lagao|laga do|करो|कर दो|लगाओ|लगा दो)?$")
+    )
+
+    private fun waLocal(l: String): String? {
+        for (re in waRe) {
+            val m = re.find(l) ?: continue
+            val who = m.groupValues[1].trim(); val msg = m.groupValues[2].trim()
+            if (who.isEmpty() || msg.isEmpty() || who.split(" ").size > 3 || Regex("[\\u0900-\\u097F]").containsMatchIn(who)) continue
+            Thread { Brain.notice(whatsapp(who, msg)) }.start()
+            return "Okay, sending to $who"
+        }
+        return null
+    }
+
+    private fun callLocal(l: String): String? {
+        for (re in callRe) {
+            val m = re.find(l) ?: continue
+            val who = m.groupValues[1].trim()
+            if (who.isEmpty() || who.length > 25 || who.split(" ").size > 3 || Regex("[\\u0900-\\u097F]").containsMatchIn(who)) continue
+            Thread { Brain.notice(call(who)) }.start()
+            return "Calling $who"
+        }
         return null
     }
 
@@ -171,7 +206,10 @@ object Tools {
         launch(i)
         if (!Brain.flag("autosend", true)) return ""
         val s = JarvisService.i ?: return "Message is typed. Turn on Phone control so I can press Send."
-        repeat(6) { Thread.sleep(1500); if (s.tapAny(listOf("Send", "भेजें"))) return "" }
+        Thread.sleep(3000)
+        val seen = s.screenText() ?: ""
+        if (!seen.contains(msg.take(12))) s.type(msg)
+        repeat(6) { if (s.tapAny(listOf("Send", "भेजें"))) return ""; Thread.sleep(1200) }
         return "I typed the message but could not find the Send button."
     }
 
