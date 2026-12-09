@@ -6,11 +6,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -31,7 +29,7 @@ object Brain {
     val listeners = ArrayList<(String) -> Unit>()
     var state = "Standby"; var lastU = ""; var lastA = ""
     var on = false; var speaking = false
-    private var awake = false; private var torch = false; private var wasFar = false
+    private var awake = false; private var wasFar = false; private var errs = 0
     private var tts: TextToSpeech? = null; private var ttsReady = false
     private var sr: SpeechRecognizer? = null
     private var sm: SensorManager? = null
@@ -51,6 +49,12 @@ object Brain {
     fun arr(n: String): JSONArray = try { JSONArray(p().getString(n, "[]")) } catch (e: Exception) { JSONArray() }
     fun mem(): String { val m = arr("mem"); return (0 until m.length()).joinToString("; ") { m.getString(it) } }
 
+    fun routines(): JSONArray {
+        if (!p().contains("routines")) saveRoutines(JSONArray().put(JSONObject().put("name", "good morning").put("steps", "time; date; battery")))
+        return arr("routines")
+    }
+    fun saveRoutines(a: JSONArray) { p().edit().putString("routines", a.toString()).apply() }
+
     fun init(c: Context) {
         if (::app.isInitialized) return
         app = c.applicationContext
@@ -69,14 +73,61 @@ object Brain {
 
     private fun notifyUi() { main.post { listeners.toList().forEach { it(state) } } }
     private fun changeState(s: String) { state = s; notifyUi() }
+    fun notice(s: String) { if (s.isNotEmpty()) { lastA = lastA + "\n" + s; notifyUi(); Tools.toast(s) } }
 
-    fun start() { if (on) return; on = true; changeState("Listening"); listen() }
+    private fun beeps(mute: Boolean) {
+        try {
+            val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val f = if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
+            am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, f, 0)
+            am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, f, 0)
+        } catch (e: Exception) {}
+    }
+    fun unmuteBeeps() { if (::app.isInitialized && !on) beeps(false) }
+
+    fun start() {
+        if (on) return
+        on = true; errs = 0
+        if (flag("quiet", true)) beeps(true)
+        changeState("Listening"); listen()
+    }
     fun stop() {
-        on = false; speaking = false; main.removeCallbacks(watch); unreg(); tts?.stop()
+        on = false; speaking = false; main.removeCallbacks(watch); unreg(); tts?.stop(); beeps(false)
         main.post { sr?.destroy(); sr = null }
         changeState("Standby")
     }
+    fun pause(): String { on = false; beeps(false); main.post { sr?.cancel() }; return "Paused" }
     fun interrupt() { main.post { tts?.stop(); finishSpeak() } }
+
+    private fun newSr() {
+        sr?.destroy()
+        sr = SpeechRecognizer.createSpeechRecognizer(app)
+        sr?.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(b: Bundle?) {
+                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (t.isNullOrBlank()) main.postDelayed({ listen() }, 250) else { errs = 0; spoken(t) }
+            }
+            override fun onError(e: Int) {
+                when (e) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { lastA = "Microphone permission needed."; on = false; changeState("Standby") }
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> main.postDelayed({ listen() }, 250)
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> { sr?.cancel(); main.postDelayed({ listen() }, 700) }
+                    else -> {
+                        errs++
+                        if (errs > 6) { lastA = "Speech recognition keeps failing. Check internet and the Google app."; on = false; beeps(false); changeState("Standby") }
+                        else { newSr(); main.postDelayed({ listen() }, 900) }
+                    }
+                }
+            }
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(r: Float) {}
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(b: Bundle?) {}
+            override fun onEvent(t: Int, b: Bundle?) {}
+        })
+    }
 
     private fun listen() {
         main.post {
@@ -84,27 +135,15 @@ object Brain {
             if (!SpeechRecognizer.isRecognitionAvailable(app)) {
                 lastA = "Speech recognition is not available. Install or enable the Google app."; on = false; changeState("Standby"); return@post
             }
-            sr?.destroy(); sr = SpeechRecognizer.createSpeechRecognizer(app)
-            sr?.setRecognitionListener(object : RecognitionListener {
-                override fun onResults(b: Bundle?) {
-                    val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (t.isNullOrBlank()) listen() else spoken(t)
-                }
-                override fun onError(e: Int) {
-                    if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { lastA = "Microphone permission needed."; on = false; changeState("Standby") }
-                    else main.postDelayed({ listen() }, 700)
-                }
-                override fun onReadyForSpeech(p: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(r: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(b: Bundle?) {}
-                override fun onEvent(t: Int, b: Bundle?) {}
-            })
-            sr?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            if (sr == null) newSr()
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN"))
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (flag("hindi", true)) "hi-IN" else "en-IN")
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            try { sr?.startListening(i) } catch (e: Exception) { newSr(); main.postDelayed({ listen() }, 900) }
         }
     }
 
@@ -123,29 +162,28 @@ object Brain {
     }
 
     fun submit(t: String) {
-        if (speaking) interrupt()
-        val q = quick(t)
-        if (q != null) { done(t, q); return }
-        val tl = t.lowercase(); val a = arr("auto"); var cmd = t
-        for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (tl.contains(o.getString("trig").lowercase())) { cmd = o.getString("cmd"); break } }
-        ask(t, cmd)
+        val was = speaking
+        if (was) interrupt()
+        val q = Tools.quick(t)
+        if (q != null) { if (q.isEmpty()) { if (!was) listen() } else done(t, q); return }
+        val tl = t.lowercase(); val rs = routines()
+        for (i in 0 until rs.length()) {
+            val o = rs.getJSONObject(i); val n = o.getString("name").lowercase()
+            if (n.isNotEmpty() && tl.contains(n) && tl.length < n.length + 22) { runRoutine(t, o.getString("steps")); return }
+        }
+        ask(t, t)
     }
 
-    private fun quick(t: String): String? {
-        val l = t.lowercase().trim(); if (l.length > 25) return null
-        return when {
-            Regex("torch|flashlight|टॉर्च").containsMatchIn(l) -> try {
-                val cm = app.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                val id = cm.cameraIdList.first { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-                torch = if (Regex("off|band|बंद").containsMatchIn(l)) false else if (Regex("\\bon\\b|chalu|चालू").containsMatchIn(l)) true else !torch
-                cm.setTorchMode(id, torch); if (torch) "Torch on" else "Torch off"
-            } catch (e: Exception) { "Torch is not available on this phone" }
-            Regex("battery|बैटरी").containsMatchIn(l) ->
-                "Battery is " + (app.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " percent"
-            Regex("^(what('s| is) the )?(time|समय|टाइम)").containsMatchIn(l) -> "It is " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
-            Regex("^(pause|stop listening|रुको)").containsMatchIn(l) -> { on = false; "Paused" }
-            else -> null
-        }
+    private fun runRoutine(shown: String, steps: String) {
+        Thread {
+            val facts = ArrayList<String>(); val rest = ArrayList<String>()
+            for (s in steps.split(';').map { it.trim() }.filter { it.isNotEmpty() }) {
+                val r = Tools.quick(s)
+                if (r == null) rest.add(s) else if (r.isNotEmpty()) facts.add(r)
+            }
+            if (rest.isEmpty()) main.post { done(shown, facts.joinToString(". ")) }
+            else ask(shown, "Tell the user these facts: " + facts.joinToString(". ") + ". Then do: " + rest.joinToString("; "))
+        }.start()
     }
 
     private fun done(u: String, a: String) {
@@ -162,7 +200,7 @@ object Brain {
         Thread {
             try {
                 hist.add("user" to prompt)
-                val raw = Gemini.ask(key(), hist, JarvisService.i?.screenText(), mem())
+                val raw = Gemini.ask(key(), hist, JarvisService.i?.screenText(), mem(), flag("friendly", true), flag("autosend", true))
                 var say = raw; var acts: JSONArray? = null
                 try {
                     val j = JSONObject(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
@@ -175,29 +213,36 @@ object Brain {
                 }
             } catch (e: Exception) {
                 if (hist.lastOrNull()?.first == "user") hist.removeAt(hist.lastIndex)
-                main.post { done(shown, "Error: " + e.message) }
+                val m = e.message ?: "unknown"
+                val bad = m.contains("API key", true)
+                if (bad) p().edit().remove("key").apply()
+                main.post { done(shown, if (bad) "Your Gemini key was rejected. Close and reopen the app to enter a new one." else "Error: $m") }
             }
         }.start()
     }
 
-    private fun launch(i: Intent) = main.post {
-        try { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); (JarvisService.i ?: app).startActivity(i) } catch (e: Exception) {}
+    private fun split2(arg: String): Pair<String, String> {
+        val i = arg.indexOf('|')
+        return if (i < 0) arg.trim() to "" else arg.substring(0, i).trim() to arg.substring(i + 1).trim()
     }
 
     private fun act(type: String, arg: String) {
         when (type) {
-            "open_app" -> {
-                val pm = app.packageManager
-                val r = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                    .firstOrNull { it.loadLabel(pm).toString().equals(arg, true) }
-                val i = r?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName) }
-                if (i != null) launch(i) else { lastA = "App '$arg' not found."; notifyUi() }
+            "open_app" -> if (!Tools.openApp(arg)) notice("App '$arg' not found.")
+            "open_url" -> Tools.launch(Intent(Intent.ACTION_VIEW, Uri.parse(arg)))
+            "whatsapp" -> { val (a, b) = split2(arg); notice(Tools.whatsapp(a, b)) }
+            "sms" -> { val (a, b) = split2(arg); notice(Tools.sms(a, b)) }
+            "call" -> notice(Tools.call(arg))
+            "alarm" -> notice(Tools.alarmArg(arg))
+            "timer" -> notice(Tools.timerArg(arg))
+            "routine" -> {
+                val (n, s) = split2(arg)
+                if (n.isNotEmpty() && s.isNotEmpty()) { val rs = routines(); rs.put(JSONObject().put("name", n).put("steps", s)); saveRoutines(rs); notice("Routine saved: $n") }
             }
-            "open_url" -> launch(Intent(Intent.ACTION_VIEW, Uri.parse(arg)))
             "remember" -> { val m = arr("mem"); m.put(arg); p().edit().putString("mem", m.toString()).apply() }
             else -> {
                 val s = JarvisService.i
-                if (s == null) { lastA = "Turn on Phone control in Settings first."; notifyUi() }
+                if (s == null) notice("Turn on Phone control in Settings first.")
                 else when (type) { "tap" -> s.tap(arg); "type" -> s.type(arg); "scroll" -> s.scroll(); else -> s.global(type) }
             }
         }
