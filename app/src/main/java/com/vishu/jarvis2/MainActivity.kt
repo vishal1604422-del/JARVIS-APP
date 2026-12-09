@@ -2,6 +2,7 @@ package com.vishu.jarvis2
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,7 +14,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -85,28 +88,55 @@ class MainActivity : Activity() {
     override fun onResume() { super.onResume(); Brain.listeners.remove(ui); Brain.listeners.add(ui); if (content != null) show(tab) }
     override fun onPause() { super.onPause(); Brain.listeners.remove(ui) }
 
-    // ---------- first screen: key (shown only once) ----------
+    // ---------- AI engine form (used on the first screen and in Settings) ----------
+    private fun engineForm(c: LinearLayout, after: () -> Unit) {
+        val cur = Llm.load()
+        var pid = cur.prov.id
+        val provB = pill("") {}
+        val model = field("Model name"); val base = field("Base URL (only needed for Custom)")
+        val key = field("API key").apply { isSingleLine = true }
+        val msg = tv("", 13f, DIM)
+        fun setProv(id: String, reset: Boolean) {
+            pid = id; val p = Llm.byId(id); provB.text = p.name + "  ▾"
+            if (reset) { model.setText(p.model); base.setText(p.base) }
+        }
+        model.setText(cur.model); base.setText(cur.base); key.setText(cur.key); setProv(pid, false)
+        provB.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("AI provider").setItems(Llm.provs.map { it.name }.toTypedArray()) { _, w -> setProv(Llm.provs[w].id, true) }.show()
+        }
+        key.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
+            override fun afterTextChanged(s: Editable?) { val g = Llm.guess(s?.toString()?.trim() ?: ""); if (g.isNotEmpty() && g != pid) setProv(g, true) }
+        })
+        fun cfgNow(): Cfg { val p = Llm.byId(pid); return Cfg(p, key.text.toString().trim(), model.text.toString().trim().ifEmpty { p.model }, base.text.toString().trim().ifEmpty { p.base }) }
+        fun save(cf: Cfg) {
+            Brain.p().edit().putString("key", cf.key).putString("prov", cf.prov.id).putString("model", cf.model).putString("base", cf.base).apply()
+            msg.text = "Saved"; after()
+        }
+        c.addView(provB); c.addView(model); c.addView(base); c.addView(key)
+        c.addView(pill("Check and save", true) {
+            val cf = cfgNow()
+            if (cf.key.isEmpty()) { msg.text = "Enter the API key first." } else {
+                msg.text = "Checking…"
+                Thread {
+                    try { Llm.ask(cf, listOf("user" to "hi"), null); runOnUiThread { save(cf) } }
+                    catch (x: Exception) { runOnUiThread { msg.text = "Not working: " + x.message + "\nIf it only says busy, tap Save without checking." } }
+                }.start()
+            }
+        })
+        c.addView(pill("Save without checking") { val cf = cfgNow(); if (cf.key.isNotEmpty()) save(cf) else msg.text = "Enter the API key first." })
+        c.addView(msg)
+    }
+
     private fun onboarding() {
         content = null
-        val c = page().apply { setBackgroundColor(BG); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(28), dp(40), dp(28), dp(40)) }
-        val e = field("Gemini API key").apply { isSingleLine = true }
-        val msg = tv("", 13f, 0xFFFF8A8A.toInt())
+        val c = page().apply { setBackgroundColor(BG); setPadding(dp(28), dp(40), dp(28), dp(40)) }
         c.addView(tv("J A R V I S", 15f, CY).apply { letterSpacing = 0.3f })
-        c.addView(title("Your Gemini key", "JARVIS uses Google Gemini with your own key. It stays on this phone and you enter it only once."))
-        c.addView(pill("Get a key at Google AI Studio") { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) })
-        c.addView(e)
-        c.addView(pill("Check and save", true) {
-            val k = e.text.toString().trim(); if (k.isEmpty()) return@pill
-            msg.text = "Checking…"
-            Thread {
-                try {
-                    Gemini.ask(k, listOf("user" to "hi"), null)
-                    Brain.p().edit().putString("key", k).apply()
-                    runOnUiThread { shell() }
-                } catch (x: Exception) { runOnUiThread { msg.text = "Key not accepted: " + x.message } }
-            }.start()
-        })
-        c.addView(msg); setContentView(scroll(c).apply { setBackgroundColor(BG) })
+        c.addView(title("Choose your AI", "Paste any API key. Gemini, OpenAI, Claude, Groq, OpenRouter, DeepSeek, Mistral, xAI and more work. You can change it any time in Settings."))
+        c.addView(pill("Get a free Gemini key") { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) })
+        engineForm(c) { shell() }
+        setContentView(scroll(c).apply { setBackgroundColor(BG) })
     }
 
     // ---------- shell: content + bottom bar with LIVE button ----------
@@ -183,6 +213,11 @@ class MainActivity : Activity() {
         val u1 = tv("", 13f, CY).apply { gravity = Gravity.CENTER }; val a1 = tv("", 14f).apply { gravity = Gravity.CENTER }
         hU = u1; hA = a1; box.addView(u1); box.addView(a1)
         c.addView(scroll(box), lp(-1, dp(120), 0, 8, 0, 0))
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val et = field("Type to JARVIS…").apply { isSingleLine = true; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        row.addView(et)
+        row.addView(pill("Send", true) { val t = et.text.toString().trim(); if (t.isNotEmpty()) { et.setText(""); Brain.submit(t) } })
+        c.addView(row, lp(-1, -2, 0, 4, 0, 0))
         return c
     }
 
@@ -279,8 +314,10 @@ class MainActivity : Activity() {
 
     private fun settings(): View {
         val c = page(); c.addView(title("Settings", ""))
-        var k = sec(c, "Gemini")
-        item(k, "API key", "Saved on this phone. You entered it once.", null)
+        var k = sec(c, "AI engine")
+        k.addView(tv("Works with Gemini, OpenAI, Claude, Groq, OpenRouter, DeepSeek, Mistral, xAI, Together, Perplexity, Cerebras, NVIDIA, Fireworks or any OpenAI-compatible URL. Change it here if one is busy.", 12f, DIM).apply { setPadding(0, 0, 0, dp(8)) })
+        engineForm(k) { show(3) }
+        k = sec(c, "Assistant")
         item(k, "Default assistant", "Choose the phone's assistant app in system settings.", pill("Open") { open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) })
 
         k = sec(c, "Conversation")
@@ -289,7 +326,8 @@ class MainActivity : Activity() {
         sw(k, "Wave to interrupt", "Wave a hand over the top of the phone while JARVIS speaks to cut it off.", "wave", true)
         sw(k, "Wake word", "Only react after you say \"Jarvis\" or \"Hey Jarvis\".", "wake", false)
         sw(k, "Listen in Hindi", "On: Hindi and Hinglish. Off: English only.", "hindi", true)
-        sw(k, "Quiet listening", "Mutes the system beep while JARVIS is live. Applies on next Live.", "quiet", true)
+        sw(k, "Smooth mic", "Keeps the mic open steadily so it never switches on and off. Works with Gemini, OpenAI and Groq. Applies on next Live.", "smooth", true)
+        sw(k, "Quiet listening", "Only for the phone's own recognizer: mutes its beep while live.", "quiet", true)
         sw(k, "Send and call right away", "WhatsApp messages and calls go out without asking. Off: JARVIS asks first.", "autosend", true)
 
         k = sec(c, "Floating orb")
@@ -314,8 +352,8 @@ class MainActivity : Activity() {
         }
         perm(k, "Display over other apps", "For the floating orb.", Settings.canDrawOverlays(this)) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         perm(k, "Phone control", "Read your screen, tap, type and scroll when you ask. Banking, UPI, password and Settings apps are never read.", JarvisService.i != null) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-         perm(k, "Do Not Disturb access", "Needed for \"phone mute karo\".", nm.isNotificationPolicyAccessGranted) { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-   val pw = getSystemService(POWER_SERVICE) as PowerManager
+        perm(k, "Do Not Disturb access", "Needed for \"phone mute karo\".", nm.isNotificationPolicyAccessGranted) { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+        val pw = getSystemService(POWER_SERVICE) as PowerManager
         perm(k, "Background running", "Set battery to Unrestricted so JARVIS keeps listening.", pw.isIgnoringBatteryOptimizations(packageName)) { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         item(k, "Switch greyed out?", "Open App info, tap the ⋮ menu at the top right, choose Allow restricted settings, then try again. Also use App info if an Allow button does nothing.", pill("App info") { appInfo() })
 
@@ -326,4 +364,4 @@ class MainActivity : Activity() {
         item(k, "Standby", "While waiting, only Android's speech recognizer runs. Gemini is called only after you speak.", null)
         return scroll(c)
     }
-                                                                                                                                }
+}
