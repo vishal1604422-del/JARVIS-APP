@@ -314,4 +314,16 @@ class MainActivity : Activity() {
         }
         perm(k, "Display over other apps", "For the floating orb.", Settings.canDrawOverlays(this)) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         perm(k, "Phone control", "Read your screen, tap, type and scroll when you ask. Banking, UPI, password and Settings apps are never read.", JarvisService.i != null) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        perm(k, "Do Not Disturb access", "Needed for \"phone mute karo\".", nm.isNotificationPolicyAccessGranted) { open(Intent(Settings.A
+         perm(k, "Do Not Disturb access", "Needed for \"phone mute karo\".", nm.isNotificationPolicyAccessGranted) { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+   val pw = getSystemService(POWER_SERVICE) as PowerManager
+        perm(k, "Background running", "Set battery to Unrestricted so JARVIS keeps listening.", pw.isIgnoringBatteryOptimizations(packageName)) { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        item(k, "Switch greyed out?", "Open App info, tap the ⋮ menu at the top right, choose Allow restricted settings, then try again. Also use App info if an Allow button does nothing.", pill("App info") { appInfo() })
+
+        k = sec(c, "Privacy")
+        val m = Brain.mem()
+        item(k, "What it knows", if (m.isEmpty()) "Nothing yet." else m, pill("Forget") { Brain.p().edit().remove("mem").apply(); show(3) })
+        item(k, "What leaves the phone", "Only what you ask goes to Gemini, plus screen text when Phone control is on. Nothing else.", null)
+        item(k, "Standby", "While waiting, only Android's speech recognizer runs. Gemini is called only after you speak.", null)
+        return scroll(c)
+    }
+                                                                                                                                }
