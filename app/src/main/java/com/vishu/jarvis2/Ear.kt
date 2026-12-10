@@ -37,7 +37,15 @@ object Ear {
                 var floor = 300.0; var speech = false; var loud = 0; var quiet = 0; var voiced = 0
                 while (run && my == gen) {
                     val n = rec.read(buf, 0, FRAME)
-                    if (n <= 0) continue
+                    if (n < 0) {
+                        // the system took the mic for a moment (call, other app): wait and open it again
+                        try { rec.stop() } catch (x: Exception) {}
+                        Thread.sleep(500)
+                        try { rec.startRecording() } catch (x: Exception) {}
+                        continue
+                    }
+                    if (n == 0) continue
+                    if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) { try { rec.startRecording() } catch (x: Exception) {} }
                     var sum = 0.0; for (i in 0 until n) sum += buf[i].toDouble() * buf[i].toDouble()
                     val rms = Math.sqrt(sum / n); val thr = floor * 2.6 + 250
                     if (!gate()) { speech = false; utt.reset(); loud = 0; quiet = 0; voiced = 0; pre.clear(); continue }
@@ -49,7 +57,7 @@ object Ear {
                     } else {
                         put(utt, buf.copyOf(n))
                         if (rms > thr * 0.7) { quiet = 0; voiced++ } else quiet++
-                        if (quiet >= 50 || utt.size() > RATE * 2 * 20) {
+                        if (quiet >= 34 || utt.size() > RATE * 2 * 20) {
                             speech = false; loud = 0
                             if (voiced >= 12) onUtt(utt.toByteArray())
                             utt.reset(); pre.clear()
