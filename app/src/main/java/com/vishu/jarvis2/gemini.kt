@@ -1,15 +1,16 @@
 package com.vishu.jarvis2
 
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import android.util.Base64
 
 class Prov(val id: String, val name: String, val base: String, val model: String, val fallback: String, val kind: String, val stt: String = "")
 class Cfg(val prov: Prov, val key: String, val model: String, val base: String)
 class HttpErr(val code: Int, msg: String) : Exception(msg)
+class SttPlan(val kind: String, val prov: Prov?, val key: String, val base: String)
 
 object Llm {
     val provs = listOf(
@@ -26,13 +27,35 @@ object Llm {
         Prov("cerebras", "Cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "", "openai"),
         Prov("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct", "", "openai"),
         Prov("fireworks", "Fireworks", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p3-70b-instruct", "", "openai"),
-        Prov("custom", "Custom (OpenAI-compatible)", "", "", "", "openai")
+        Prov("sambanova", "SambaNova", "https://api.sambanova.ai/v1", "Meta-Llama-3.3-70B-Instruct", "", "openai"),
+        Prov("hyperbolic", "Hyperbolic", "https://api.hyperbolic.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct", "", "openai"),
+        Prov("deepinfra", "DeepInfra", "https://api.deepinfra.com/v1/openai", "meta-llama/Llama-3.3-70B-Instruct", "", "openai"),
+        Prov("novita", "Novita AI", "https://api.novita.ai/v3/openai", "meta-llama/llama-3.3-70b-instruct", "", "openai"),
+        Prov("nebius", "Nebius", "https://api.studio.nebius.com/v1", "meta-llama/Llama-3.3-70B-Instruct", "", "openai"),
+        Prov("siliconflow", "SiliconFlow", "https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-72B-Instruct", "", "openai"),
+        Prov("huggingface", "Hugging Face", "https://router.huggingface.co/v1", "meta-llama/Llama-3.3-70B-Instruct", "", "openai"),
+        Prov("github", "GitHub Models", "https://models.github.ai/inference", "openai/gpt-4o-mini", "", "openai"),
+        Prov("cohere", "Cohere", "https://api.cohere.ai/compatibility/v1", "command-a-03-2025", "", "openai"),
+        Prov("ai21", "AI21 Jamba", "https://api.ai21.com/studio/v1", "jamba-large", "", "openai"),
+        Prov("moonshot", "Moonshot Kimi", "https://api.moonshot.ai/v1", "moonshot-v1-8k", "", "openai"),
+        Prov("zhipu", "Z.ai GLM", "https://api.z.ai/api/paas/v4", "glm-4-flash", "", "openai"),
+        Prov("qwen", "Alibaba Qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen-plus", "", "openai"),
+        Prov("yi", "01.AI Yi", "https://api.lingyiwanwu.com/v1", "yi-lightning", "", "openai"),
+        Prov("llama", "Meta Llama API", "https://api.llama.com/compat/v1", "Llama-3.3-70B-Instruct", "", "openai"),
+        Prov("inception", "Inception Mercury", "https://api.inceptionlabs.ai/v1", "mercury", "", "openai"),
+        Prov("venice", "Venice AI", "https://api.venice.ai/api/v1", "llama-3.3-70b", "", "openai"),
+        Prov("ollama", "Ollama (on your network)", "http://192.168.1.10:11434/v1", "llama3.2", "", "openai"),
+        Prov("lmstudio", "LM Studio (on your network)", "http://192.168.1.10:1234/v1", "local-model", "", "openai"),
+        Prov("custom", "Custom (any OpenAI-compatible URL)", "", "", "", "openai")
     )
+    private val keyless = listOf("ollama", "lmstudio", "custom")
+    fun needsKey(p: Prov) = p.id !in keyless
     fun byId(id: String): Prov = provs.firstOrNull { it.id == id } ?: provs[0]
     fun guess(k: String): String = when {
         k.startsWith("AIza") -> "gemini"; k.startsWith("sk-ant-") -> "anthropic"; k.startsWith("sk-or-") -> "openrouter"
         k.startsWith("gsk_") -> "groq"; k.startsWith("xai-") -> "xai"; k.startsWith("pplx-") -> "perplexity"
         k.startsWith("csk-") -> "cerebras"; k.startsWith("nvapi-") -> "nvidia"; k.startsWith("fw_") -> "fireworks"
+        k.startsWith("hf_") -> "huggingface"; k.startsWith("ghp_") || k.startsWith("github_pat_") -> "github"
         k.startsWith("sk-") -> "openai"; else -> ""
     }
     fun load(): Cfg {
@@ -42,11 +65,27 @@ object Llm {
         val m = p.getString("model", "") ?: ""; val b = p.getString("base", "") ?: ""
         return Cfg(pr, k, if (m.isEmpty()) pr.model else m, if (b.isEmpty()) pr.base else b)
     }
-    /** "gemini" (audio sent to Gemini), "whisper" (OpenAI/Groq transcription) or "android" (phone recognizer). */
-    fun sttMode(): String {
-        if (!Brain.flag("smooth", true)) return "android"
-        val c = load()
-        return if (c.prov.kind == "gemini") "gemini" else if (c.prov.stt.isNotEmpty()) "whisper" else "android"
+
+    /** Decides how the always-on mic turns speech into text. */
+    fun sttPlan(): SttPlan {
+        val android = SttPlan("android", null, "", "")
+        if (!Brain.flag("smooth", true)) return android
+        val p = Brain.p(); val c = load()
+        val pref = p.getString("sttprov", "auto") ?: "auto"; val sk = (p.getString("sttkey", "") ?: "").trim()
+        val g = byId("gemini")
+        fun gem(key: String) = if (c.prov.kind == "gemini" && key == c.key && !Brain.flag("wake", false)) SttPlan("chat", c.prov, key, c.base) else SttPlan("gemini-tx", g, key, g.base)
+        fun wh(id: String, key: String) = SttPlan("whisper", byId(id), key, if (c.prov.id == id) c.base else byId(id).base)
+        return when (pref) {
+            "android" -> android
+            "gemini" -> { val k = if (sk.isNotEmpty()) sk else if (c.prov.kind == "gemini") c.key else ""; if (k.isEmpty()) android else gem(k) }
+            "openai", "groq" -> { val k = if (sk.isNotEmpty()) sk else if (c.prov.id == pref) c.key else ""; if (k.isEmpty()) android else wh(pref, k) }
+            else -> when {
+                c.prov.kind == "gemini" -> gem(c.key)
+                c.prov.stt.isNotEmpty() -> wh(c.prov.id, c.key)
+                sk.isNotEmpty() -> { val gs = guess(sk); if (gs == "gemini") gem(sk) else if (gs == "openai" || gs == "groq") wh(gs, sk) else android }
+                else -> android
+            }
+        }
     }
 
     private const val BASE = """You are JARVIS, a voice assistant living on the user's Android phone. Your reply is spoken aloud, so keep "say" short, plain text, no markdown, no emojis.
@@ -54,11 +93,12 @@ If the user spoke Hindi (Devanagari text) reply in Devanagari Hindi. If they spo
 Reply ONLY with one JSON object: {"heard":"","say":"what to speak","actions":[{"type":"...","arg":"..."}]}. No text outside the JSON.
 When the user's message is an audio clip, put the exact words you heard in "heard". If the clip is silence, noise or not meant for you, return {"heard":"","say":"","actions":[]}.
 Action types:
-open_app (arg=app name); open_url (arg=url; to search the web use https://www.google.com/search?q=...; for songs use https://music.youtube.com/search?q=...; for movie tickets open the ticket app or a web search);
-whatsapp (arg="contact name or number|message text"); sms (arg="contact name or number|message text"); call (arg="contact name or number");
+agent (arg=the whole task in plain words): use this for ANY job inside ANY app, for example sending a message in Telegram or Instagram, searching inside an app, changing a setting, ordering, booking, filling something in. JARVIS then opens the app and works step by step by looking at the screen. Prefer agent over tap/type.
+open_app (arg=app name, only when the user just wants the app opened); open_url (arg=url; web search: https://www.google.com/search?q=...; songs: https://music.youtube.com/search?q=...);
+whatsapp (arg="contact name or number|message text"); whatsapp_call (arg=contact name); whatsapp_video (arg=contact name); sms (arg="contact name or number|message text"); call (arg="contact name or number");
 alarm (arg="HH:MM in 24h|label"); timer (arg="seconds|label"); routine (arg="routine name|step1; step2; step3");
-tap (arg=visible text); type (arg=text); scroll; back; home; recents; remember (arg=a lasting fact about the user).
-Write contact names in Latin letters as they would be saved in a phone (for example Rahul, Mom). Use actions only when the user asks for something on the phone.
+back; home; recents; remember (arg=a lasting fact about the user).
+Write contact names in Latin letters as saved in a phone (Rahul, Mom). Use actions only when the user asks for something on the phone.
 You may get SCREEN text of the current app; use it to answer questions about the screen."""
 
     private fun system(known: String, friendly: Boolean, autosend: Boolean): String {
@@ -68,10 +108,10 @@ You may get SCREEN text of the current app; use it to answer questions about the
         val policy = if (autosend)
             "\nThe user has allowed auto-send: when asked to send a message or place a call, do it right away with the action, without asking for confirmation. Still ask before payments or deleting things."
         else "\nBefore sending a message, calling, paying or deleting, ask the user to confirm first and act only after they say yes."
-        return BASE + persona + policy + (if (known.isBlank()) "" else "\nKnown about the user: $known")
+        val extra = try { Brain.p().getString("remote_prompt", "") ?: "" } catch (e: Exception) { "" }
+        return BASE + persona + policy + (if (known.isBlank()) "" else "\nKnown about the user: $known") + (if (extra.isBlank()) "" else "\n" + extra)
     }
 
-    /** Merges consecutive turns of the same role (some APIs require strict alternation) and maps roles. */
     private fun turns(hist: List<Pair<String, String>>, screen: String?, ai: String): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
         val h = hist.takeLast(12)
@@ -92,51 +132,56 @@ You may get SCREEN text of the current app; use it to answer questions about the
         c.outputStream.use { it.write(body.toByteArray()) }
         val ok = c.responseCode in 200..299
         val txt = (if (ok) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
-        if (!ok) {
-            val msg = try { JSONObject(txt).getJSONObject("error").getString("message") } catch (e: Exception) { try { JSONObject(txt).getString("message") } catch (e2: Exception) { "HTTP " + c.responseCode } }
-            throw HttpErr(c.responseCode, msg)
-        }
+        if (!ok) throw HttpErr(c.responseCode, errMsg(txt, c.responseCode))
         return txt
     }
+    private fun errMsg(txt: String, code: Int): String = try { JSONObject(txt).getJSONObject("error").getString("message") }
+        catch (e: Exception) { try { JSONObject(txt).getString("message") } catch (e2: Exception) { "HTTP $code" } }
 
-    fun ask(c: Cfg, hist: List<Pair<String, String>>, screen: String?, known: String = "", friendly: Boolean = true, autosend: Boolean = true, wav: ByteArray? = null): String {
+    private fun <T> retry(c: Cfg, f: (String) -> T): T {
         var model = c.model; var last: Exception? = null
-        for (attempt in 0 until 4) {
-            try { return call(c, model, hist, screen, known, friendly, autosend, wav) }
+        for (attempt in 0 until 3) {
+            try { return f(model) }
             catch (e: HttpErr) {
                 last = e
                 if (model != c.model && e.code in listOf(400, 404)) { model = c.model; Thread.sleep(1200L * (attempt + 1)) }
                 else if (e.code in listOf(429, 500, 502, 503, 504)) {
                     if (attempt == 1 && c.prov.fallback.isNotEmpty() && model != c.prov.fallback) model = c.prov.fallback
-                    Thread.sleep(1200L * (attempt + 1))
+                    Thread.sleep(700L * (attempt + 1))
                 } else throw e
             }
         }
         throw last ?: Exception("The AI is busy")
     }
 
-    private fun call(c: Cfg, model: String, hist: List<Pair<String, String>>, screen: String?, known: String, friendly: Boolean, autosend: Boolean, wav: ByteArray?): String {
-        val sys = system(known, friendly, autosend)
+    fun ask(c: Cfg, hist: List<Pair<String, String>>, screen: String?, known: String = "", friendly: Boolean = true, autosend: Boolean = true, wav: ByteArray? = null): String =
+        retry(c) { m -> run(c, m, system(known, friendly, autosend), hist, screen, wav) }
+
+    /** One-off call with your own system prompt (used by the app-control agent). */
+    fun askWith(c: Cfg, sys: String, text: String): String = retry(c) { m -> run(c, m, sys, listOf("user" to text), null, null) }
+
+    private fun audioPart(wav: ByteArray) = JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.encodeToString(wav, Base64.NO_WRAP)))
+
+    private fun run(c: Cfg, model: String, sys: String, hist: List<Pair<String, String>>, screen: String?, wav: ByteArray?): String {
         when (c.prov.kind) {
             "gemini" -> {
                 val t = turns(hist, screen, "model"); val contents = JSONArray()
                 t.forEachIndexed { i, (role, text) ->
-                    val parts = JSONArray()
-                    if (wav != null && i == t.lastIndex) parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.encodeToString(wav, Base64.NO_WRAP))))
-                    parts.put(JSONObject().put("text", if (wav != null && i == t.lastIndex) "(The user's voice message is the audio clip.)" else text))
+                    val parts = JSONArray(); val last = i == t.lastIndex
+                    if (wav != null && last) parts.put(audioPart(wav))
+                    parts.put(JSONObject().put("text", if (wav != null && last) "(The user's voice message is the audio clip.)" else text))
                     contents.put(JSONObject().put("role", role).put("parts", parts))
                 }
-                if (wav != null && t.isEmpty()) contents.put(JSONObject().put("role", "user").put("parts", JSONArray()
-                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.encodeToString(wav, Base64.NO_WRAP))))))
+                if (wav != null && t.isEmpty()) contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(audioPart(wav))))
                 val body = JSONObject().put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
-                    .put("contents", contents).put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+                    .put("contents", contents).put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("maxOutputTokens", 600))
                 val r = post(c.base.trimEnd('/') + "/models/" + model + ":generateContent", mapOf("x-goog-api-key" to c.key.trim()), body.toString())
                 return JSONObject(r).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
             }
             "anthropic" -> {
                 if (wav != null) throw Exception("This provider cannot hear audio")
                 val msgs = JSONArray(); for ((r, t) in turns(hist, screen, "assistant")) msgs.put(JSONObject().put("role", r).put("content", t))
-                val body = JSONObject().put("model", model).put("max_tokens", 1024).put("system", sys).put("messages", msgs)
+                val body = JSONObject().put("model", model).put("max_tokens", 600).put("system", sys).put("messages", msgs)
                 val r = post(c.base.trimEnd('/') + "/messages", mapOf("x-api-key" to c.key.trim(), "anthropic-version" to "2023-06-01"), body.toString())
                 val arr = JSONObject(r).getJSONArray("content"); val sb = StringBuilder()
                 for (i in 0 until arr.length()) if (arr.getJSONObject(i).optString("type") == "text") sb.append(arr.getJSONObject(i).getString("text"))
@@ -147,32 +192,49 @@ You may get SCREEN text of the current app; use it to answer questions about the
                 if (c.base.isEmpty()) throw Exception("Enter the Base URL for this provider in Settings")
                 val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", sys))
                 for ((r, t) in turns(hist, screen, "assistant")) msgs.put(JSONObject().put("role", r).put("content", t))
-                val body = JSONObject().put("model", model).put("messages", msgs)
-                val r = post(c.base.trimEnd('/') + "/chat/completions", mapOf("Authorization" to "Bearer " + c.key.trim()), body.toString())
+                val body = JSONObject().put("model", model).put("messages", msgs).put("max_tokens", 600)
+                val r = post(c.base.trimEnd('/') + "/chat/completions", mapOf("Authorization" to "Bearer " + c.key.trim().ifEmpty { "none" }), body.toString())
                 return JSONObject(r).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
             }
         }
     }
 
-    /** Speech to text for OpenAI-compatible providers that offer Whisper (OpenAI, Groq). */
-    fun transcribe(c: Cfg, wav: ByteArray): String {
+    /** Speech to text through Gemini (works even when the main AI is another provider). */
+    fun geminiTranscribe(key: String, wav: ByteArray): String {
+        val g = byId("gemini"); val cfg = Cfg(g, key, g.model, g.base)
+        return retry(cfg) { m ->
+            val parts = JSONArray().put(audioPart(wav)).put(JSONObject().put("text",
+                "Transcribe this speech exactly as spoken. Hindi in Devanagari, English in Latin letters. Output only the transcript. If there is no clear human speech output nothing."))
+            val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+            val r = post(g.base + "/models/" + m + ":generateContent", mapOf("x-goog-api-key" to key.trim()), body.toString())
+            JSONObject(r).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text", "")?.trim() ?: ""
+        }
+    }
+
+    /** Speech to text through a Whisper endpoint (OpenAI, Groq). */
+    fun transcribe(prov: Prov, key: String, base: String, wav: ByteArray): String {
         val b = "----jarvis" + System.nanoTime()
         val out = ByteArrayOutputStream()
         fun field(n: String, v: String) { out.write(("--$b\r\nContent-Disposition: form-data; name=\"$n\"\r\n\r\n$v\r\n").toByteArray()) }
-        field("model", c.prov.stt); field("response_format", "json")
+        field("model", prov.stt); field("response_format", "json")
         out.write(("--$b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n").toByteArray())
         out.write(wav); out.write(("\r\n--$b--\r\n").toByteArray())
-        val u = URL(c.base.trimEnd('/') + "/audio/transcriptions").openConnection() as HttpURLConnection
-        u.requestMethod = "POST"; u.doOutput = true; u.connectTimeout = 15000; u.readTimeout = 60000
-        u.setRequestProperty("Authorization", "Bearer " + c.key.trim()); u.setRequestProperty("Content-Type", "multipart/form-data; boundary=$b")
-        u.outputStream.use { it.write(out.toByteArray()) }
-        val ok = u.responseCode in 200..299
-        val txt = (if (ok) u.inputStream else u.errorStream)?.bufferedReader()?.readText() ?: ""
-        if (!ok) throw HttpErr(u.responseCode, try { JSONObject(txt).getJSONObject("error").getString("message") } catch (e: Exception) { "HTTP " + u.responseCode })
-        return JSONObject(txt).optString("text", "")
+        var last: Exception? = null
+        for (attempt in 0 until 3) {
+            try {
+                val u = URL(base.trimEnd('/') + "/audio/transcriptions").openConnection() as HttpURLConnection
+                u.requestMethod = "POST"; u.doOutput = true; u.connectTimeout = 15000; u.readTimeout = 60000
+                u.setRequestProperty("Authorization", "Bearer " + key.trim()); u.setRequestProperty("Content-Type", "multipart/form-data; boundary=$b")
+                u.outputStream.use { it.write(out.toByteArray()) }
+                val ok = u.responseCode in 200..299
+                val txt = (if (ok) u.inputStream else u.errorStream)?.bufferedReader()?.readText() ?: ""
+                if (!ok) throw HttpErr(u.responseCode, errMsg(txt, u.responseCode))
+                return JSONObject(txt).optString("text", "")
+            } catch (e: HttpErr) { last = e; if (e.code in listOf(429, 500, 502, 503, 504)) Thread.sleep(1200L * (attempt + 1)) else throw e }
+        }
+        throw last ?: Exception("Voice recognition is busy")
     }
 
-    /** Pulls the JSON object out of a model reply even if it is wrapped in text or code fences. */
     fun parse(raw: String): JSONObject? {
         val a = raw.indexOf('{'); val z = raw.lastIndexOf('}')
         if (a < 0 || z <= a) return null
