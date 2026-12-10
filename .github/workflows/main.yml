@@ -1,3 +1,4 @@
+
 name: Build APK
 on:
   push:
@@ -9,8 +10,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip project
-        run: mkdir proj && unzip -q "$(find . -type f -iname '*.zip' -print -quit)" -d proj
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -19,21 +18,21 @@ jobs:
         with:
           gradle-version: 8.7
       - name: Build
-        working-directory: proj
         run: |
           set -o pipefail
           gradle assembleDebug --no-daemon --console=plain -PverCode=${{ github.run_number }} 2>&1 | tee build.log || {
-            grep -E '^e: ' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/proj/##' | head -20 | while read -r l; do echo "::error::$l"; done
+            grep -E '^e: ' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' | head -20 | while read -r l; do echo "::error::$l"; done
             exit 1
           }
       - uses: actions/upload-artifact@v4
         with:
           name: JARVIS-apk
-          path: proj/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
       - name: Publish release (the app updates itself from here)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: JARVIS build ${{ github.run_number }}
-          files: proj/app/build/outputs/apk/debug/app-debug.apk
+          files: app/build/outputs/apk/debug/app-debug.apk
           make_latest: true
+          
