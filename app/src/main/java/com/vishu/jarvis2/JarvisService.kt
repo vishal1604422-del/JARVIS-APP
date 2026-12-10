@@ -40,6 +40,57 @@ class JarvisService : AccessibilityService() {
         return n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
+
+    class Snap(val text: String, val nodes: List<AccessibilityNodeInfo>, val pkg: String)
+
+    /** A numbered list of what is on screen so the agent can say "click 7". */
+    fun snapshot(): Snap? {
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString() ?: ""
+        if (blocked.any { pkg.lowercase().contains(it) }) return Snap("", emptyList(), pkg)
+        val nodes = ArrayList<AccessibilityNodeInfo>(); val sb = StringBuilder()
+        fun walk(n: AccessibilityNodeInfo?, d: Int) {
+            if (n == null || d > 30 || nodes.size >= 90) return
+            if (n.isPassword) return
+            val label = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").replace("\n", " ").take(80)
+            val kind = if (n.isEditable) "input" else if (n.isClickable) "button" else if (n.isScrollable) "scroll" else ""
+            if ((label.isNotBlank() || kind.isNotEmpty()) && n.isVisibleToUser) {
+                sb.append(nodes.size).append('|').append(if (kind.isEmpty()) "text" else kind).append('|').append(label).append('\n')
+                nodes.add(n)
+            }
+            for (k in 0 until n.childCount) walk(n.getChild(k), d + 1)
+        }
+        walk(root, 0)
+        return Snap(sb.toString(), nodes, pkg)
+    }
+
+    fun clickNode(n: AccessibilityNodeInfo): Boolean {
+        var x: AccessibilityNodeInfo? = n
+        while (x != null && !x.isClickable) x = x.parent
+        return x?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+    }
+
+    fun setNodeText(n: AccessibilityNodeInfo, text: String): Boolean {
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+    }
+
+    fun scrollNode(n: AccessibilityNodeInfo): Boolean = n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+
+
+    /** First node whose text or description contains one of the labels (used for quick-settings tiles). */
+    fun findNode(labels: List<String>): AccessibilityNodeInfo? {
+        val root = safe(rootInActiveWindow) ?: return null
+        for (l in labels) { val n = root.findAccessibilityNodeInfosByText(l).firstOrNull(); if (n != null) return n }
+        return null
+    }
+
+    fun pressEnter(n: AccessibilityNodeInfo?): Boolean {
+        if (n == null || android.os.Build.VERSION.SDK_INT < 30) return false
+        return n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    }
+
     fun tapAny(labels: List<String>): Boolean = labels.any { tap(it) }
 
     fun type(text: String): Boolean {
@@ -64,6 +115,12 @@ class JarvisService : AccessibilityService() {
         "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
         "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
         "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+        "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        "quick" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        "power" -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+        "split" -> performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+        "lock" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
+        "screenshot" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) else false
         else -> false
     }
 }
