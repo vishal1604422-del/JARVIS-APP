@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -18,6 +19,7 @@ import android.view.WindowManager
 class VoiceService : Service() {
     private var wm: WindowManager? = null
     private var orb: OrbView? = null
+    private var wl: PowerManager.WakeLock? = null
     private val ui: (String) -> Unit = { s -> orb?.amp = when (s) { "Speaking" -> 0.12f; "Listening" -> 0.07f; "Thinking" -> 0.1f; else -> 0.04f } }
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -30,6 +32,7 @@ class VoiceService : Service() {
         val n = Notification.Builder(this, "jarvis").setContentTitle("JARVIS is on").setContentText("Tap to open")
             .setSmallIcon(R.drawable.ic_launcher).setContentIntent(open).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(1, n)
+        if (wl == null) { wl = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:live"); wl?.acquire() }
         Brain.start()
         if (Brain.flag("orb", false) && Settings.canDrawOverlays(this) && orb == null) addOrb()
         return START_STICKY
@@ -62,6 +65,6 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         Brain.listeners.remove(ui); orb?.let { wm?.removeView(it) }; orb = null
-        Brain.stop(); super.onDestroy()
+        Brain.stop(); try { wl?.release() } catch (e: Exception) {}; wl = null; super.onDestroy()
     }
 }
