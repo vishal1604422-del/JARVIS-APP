@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unzip project
-        run: mkdir proj && unzip -q jarvis.zip -d proj
+        run: mkdir proj && unzip -q "$(find . -type f -iname '*.zip' -print -quit)" -d proj
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,4 +37,3 @@ jobs:
           name: JARVIS build ${{ github.run_number }}
           files: proj/app/build/outputs/apk/debug/app-debug.apk
           make_latest: true
-          
