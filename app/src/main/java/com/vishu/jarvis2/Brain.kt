@@ -32,6 +32,7 @@ object Brain {
     @Volatile var on = false
     @Volatile var speaking = false
     @Volatile var busy = false
+    @Volatile var pending = ""
     private var awake = false; private var wasFar = false; private var errs = 0
     private var tts: TextToSpeech? = null; private var ttsReady = false
     private var sr: SpeechRecognizer? = null
@@ -59,6 +60,8 @@ object Brain {
     fun saveRoutines(a: JSONArray) { p().edit().putString("routines", a.toString()).apply() }
     private fun routineFor(t: String): String? {
         val tl = t.lowercase(); val rs = routines()
+        val rr = try { JSONArray(p().getString("remote_skills", "[]")) } catch (e: Exception) { JSONArray() }
+        for (i in 0 until rr.length()) rs.put(rr.getJSONObject(i))
         for (i in 0 until rs.length()) {
             val o = rs.getJSONObject(i); val n = o.getString("name").lowercase()
             if (n.isNotEmpty() && tl.contains(n) && tl.length < n.length + 22) return o.getString("steps")
@@ -84,6 +87,19 @@ object Brain {
 
     private fun notifyUi() { main.post { listeners.toList().forEach { it(state) } } }
     private fun changeState(s: String) { state = s; notifyUi() }
+    fun voices(): List<android.speech.tts.Voice> = try {
+        (tts?.voices ?: emptySet<android.speech.tts.Voice>()).filter { it.locale.language == "en" || it.locale.language == "hi" }.sortedBy { it.locale.toString() + it.name }
+    } catch (e: Exception) { emptyList() }
+    fun say(t: String) { main.post { lastA = t; notifyUi(); speak(t) } }
+    private val dog = object : Runnable {
+        override fun run() {
+            if (on && earMode() && !Ear.running()) {
+                val src = if (flag("talkover", false)) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+                Ear.start(src, { on && !busy && !(speaking && !flag("talkover", false)) }, { pcm -> onUtterance(pcm) }, { m -> main.post { lastA = m; notifyUi() } })
+            }
+            if (on) main.postDelayed(this, 5000)
+        }
+    }
     fun notice(s: String) { if (s.isNotEmpty()) { lastA = lastA + "\n" + s; notifyUi(); Tools.toast(s) } }
 
     private fun beeps(mute: Boolean) {
@@ -96,7 +112,7 @@ object Brain {
     }
     fun unmuteBeeps() { if (::app.isInitialized && !on) beeps(false) }
 
-    private fun earMode() = Llm.sttMode() != "android"
+    private fun earMode() = Llm.sttPlan().kind != "android"
 
     fun start() {
         if (on) return
@@ -108,9 +124,10 @@ object Brain {
         } else if (flag("quiet", true)) beeps(true)
         changeState("Listening")
         if (!earMode()) listen()
+        main.removeCallbacks(dog); main.postDelayed(dog, 5000)
     }
     fun stop() {
-        on = false; speaking = false; busy = false; main.removeCallbacks(watch); unreg(); tts?.stop(); beeps(false); Ear.stop()
+        main.removeCallbacks(dog); Agent.stop(); on = false; speaking = false; busy = false; main.removeCallbacks(watch); unreg(); tts?.stop(); beeps(false); Ear.stop()
         main.post { sr?.destroy(); sr = null }
         changeState("Standby")
     }
@@ -173,17 +190,17 @@ object Brain {
     // ---------- always-on mic: one utterance at a time ----------
     private fun onUtterance(pcm: ByteArray) {
         if (busy || !on) return
-        busy = true; changeState("Thinking")
+        busy = true; pending = "(voice)"; changeState("Thinking")
         Thread {
             try {
-                val c = Llm.load(); val wav = Ear.wav(pcm)
-                if (Llm.sttMode() == "gemini") {
-                    val raw = Llm.ask(c, hist.toList() + ("user" to "(voice message)"), JarvisService.i?.screenText(), mem(), flag("friendly", true), flag("autosend", true), wav)
+                val plan = Llm.sttPlan(); val wav = Ear.wav(pcm)
+                if (plan.kind == "chat") {
+                    val raw = Llm.ask(Llm.load(), hist.toList() + ("user" to "(voice message)"), JarvisService.i?.screenText(), mem(), flag("friendly", true), flag("autosend", true), wav)
                     val j = Llm.parse(raw)
                     val h = j?.optString("heard", "") ?: ""; val say = j?.optString("say", "") ?: ""; val acts = j?.optJSONArray("actions")
                     main.post { onHeard(h, say, acts) }
                 } else {
-                    val text = Llm.transcribe(c, wav)
+                    val text = if (plan.kind == "gemini-tx") Llm.geminiTranscribe(plan.key, wav) else Llm.transcribe(plan.prov ?: Llm.byId("openai"), plan.key, plan.base, wav)
                     main.post { if (text.isBlank()) idle() else spoken(text) }
                 }
             } catch (e: Exception) { main.post { fail(e, "(voice)") } }
@@ -248,7 +265,7 @@ object Brain {
     }
 
     private fun done(u: String, a: String) {
-        lastU = u; lastA = a
+        pending = ""; lastU = u; lastA = a
         val l = arr("act")
         l.put(JSONObject().put("t", SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())).put("u", u).put("a", a))
         val n = JSONArray(); for (i in maxOf(0, l.length() - 50) until l.length()) n.put(l.get(i))
@@ -269,7 +286,7 @@ object Brain {
     }
 
     private fun ask(shown: String, prompt: String) {
-        busy = true; changeState("Thinking")
+        busy = true; pending = shown; changeState("Thinking")
         Thread {
             try {
                 hist.add("user" to prompt)
@@ -303,6 +320,9 @@ object Brain {
 
     private fun act(type: String, arg: String) {
         when (type) {
+            "agent" -> Agent.run(arg)
+            "whatsapp_call" -> notice(Tools.whatsappCall(arg, false))
+            "whatsapp_video" -> notice(Tools.whatsappCall(arg, true))
             "open_app" -> if (!Tools.openApp(arg)) notice("App '$arg' not found.")
             "open_url" -> Tools.launch(Intent(Intent.ACTION_VIEW, Uri.parse(arg)))
             "whatsapp" -> { val (a, b) = split2(arg); notice(Tools.whatsapp(a, b)) }
@@ -333,6 +353,9 @@ object Brain {
             val loc = if (Regex("[\\u0900-\\u097F]").containsMatchIn(t)) Locale("hi", "IN") else Locale("en", "IN")
             val r = e.setLanguage(loc)
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) e.setLanguage(Locale.getDefault())
+            e.setSpeechRate(p().getFloat("rate", 1.05f)); e.setPitch(p().getFloat("pitch", 1.0f))
+            val vn = p().getString("voice", "") ?: ""
+            if (vn.isNotEmpty()) { val v = e.voices?.firstOrNull { it.name == vn && it.locale.language == loc.language }; if (v != null) e.voice = v }
             if (flag("wave", true)) reg()
             main.removeCallbacks(watch); main.postDelayed(watch, 15000L + t.length * 90L)
             if (e.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u" + System.nanoTime()) != TextToSpeech.SUCCESS) finishSpeak()
