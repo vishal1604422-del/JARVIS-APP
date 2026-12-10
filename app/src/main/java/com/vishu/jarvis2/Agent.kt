@@ -1,1 +1,56 @@
+package com.vishu.jarvis2
+
+/** Works inside ANY app: looks at the screen, asks the AI for the next tap or text, repeats until the job is done. */
+object Agent {
+    @Volatile var running = false
+    @Volatile private var cancelled = false
+    fun stop() { cancelled = true }
+
+    private const val SYS = """You control an Android phone for the user, one step at a time. You get a GOAL, your PREVIOUS steps and the current SCREEN as lines "id|kind|label".
+Reply ONLY with JSON: {"say":"one short sentence","done":false,"action":{"type":"click","id":0,"text":""}}
+action.type is one of: click (needs id), type (needs id of an input and text), enter (needs id of the input: presses the keyboard send/enter key), scroll, back, home, open_app (text = app name), wait.
+Pick exactly one action per turn. When the goal is finished set done=true and say the result in a short sentence. If you cannot continue, set done=true and say why.
+To send a message: open the app, open the right chat, type the text in the input, then click the send button (or use enter if there is no visible send button). After sending, check the screen shows your message before setting done=true. If a contact is not found, search for the name in the app's search box.
+Never press buttons that pay, buy, transfer money, place an order or delete an account: set done=true and tell the user to do that step. Never type passwords or one-time codes."""
+
+    private val money = Regex("(pay|buy now|place order|purchase|transfer|send money|checkout|confirm payment|delete account|भुगतान|खरीदें)", RegexOption.IGNORE_CASE)
+
+    fun run(goal: String) {
+        if (running) { Brain.notice("Already working on a task."); return }
+        if (JarvisService.i == null) { Brain.say("Please turn on Phone control in Settings so I can work inside apps."); return }
+        running = true; cancelled = false; Brain.busy = true
+        var result = "I stopped after a few steps. Please check the screen."
+        try {
+            val cfg = Llm.load(); val log = ArrayList<String>()
+            for (step in 0 until 14) {
+                if (cancelled) { result = "Okay, stopped."; break }
+                val s = JarvisService.i ?: break
+                val snap = s.snapshot()
+                val screen = if (snap == null) "(screen not available)" else if (snap.text.isEmpty()) "(this app is private and cannot be read)" else snap.text
+                val prompt = "GOAL: $goal\nPREVIOUS: " + log.takeLast(6).joinToString(" | ") + "\nAPP: " + (snap?.pkg ?: "") + "\nSCREEN:\n" + screen
+                val j = Llm.parse(Llm.askWith(cfg, SYS, prompt)) ?: break
+                val act = j.optJSONObject("action")
+                if (j.optBoolean("done", false) || act == null) { result = j.optString("say", "Done."); break }
+                val type = act.optString("type"); val id = act.optInt("id", -1); val text = act.optString("text")
+                val node = if (id >= 0 && snap != null && id < snap.nodes.size) snap.nodes[id] else null
+                when (type) {
+                    "click" -> {
+                        val label = (node?.text ?: node?.contentDescription ?: "").toString()
+                        if (money.containsMatchIn(label)) { result = "I stopped before \"$label\". Please do that last step yourself."; break }
+                        if (node == null || !s.clickNode(node)) log.add("click $id failed") else log.add("clicked $label")
+                    }
+                    "type" -> { if (node != null && s.setNodeText(node, text)) log.add("typed into $id") else log.add("type $id failed") }
+                    "enter" -> { if (node != null && s.pressEnter(node)) log.add("pressed enter") else log.add("enter failed") }
+                    "scroll" -> { val sc = snap?.nodes?.firstOrNull { it.isScrollable }; if (sc != null) s.scrollNode(sc); log.add("scrolled") }
+                    "back", "home" -> { s.global(type); log.add(type) }
+                    "open_app" -> { log.add(if (Tools.openApp(text)) "opened $text" else "could not open $text") }
+                    else -> log.add("waited")
+                }
+                Thread.sleep(1400)
+            }
+        } catch (e: Exception) { result = "I could not finish: " + (e.message ?: "unknown error") }
+        finally { running = false }
+        Brain.say(result)
+    }
+}
 
