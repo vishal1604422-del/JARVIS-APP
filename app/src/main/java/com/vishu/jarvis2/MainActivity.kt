@@ -1,3 +1,4 @@
+
 package com.vishu.jarvis2
 
 import android.Manifest
@@ -79,11 +80,18 @@ class MainActivity : Activity() {
         setPadding(dp(16), dp(12), dp(16), dp(12)); layoutParams = lp(-1, -2, 0, 8, 0, 8)
     }
     private fun page(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(14), dp(22), dp(24)) }
-    private fun scroll(v: View): View = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(v) }private fun title(t: String, sub: String): View = LinearLayout(this).apply {
+
+    private fun scroll(v: View): View = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        addView(v)
+    }
+
+    private fun title(t: String, sub: String): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8))
         addView(tv(t, 26f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) })
         if (sub.isNotEmpty()) addView(tv(sub, 12f, DIM))
     }
+
     private fun open(i: Intent) { try { startActivity(i) } catch (e: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
     private fun appInfo() = open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -158,7 +166,13 @@ class MainActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
             override fun afterTextChanged(s: Editable?) { val g = Llm.guess(s?.toString()?.trim() ?: ""); if (g.isNotEmpty() && g != pid) setProv(g, true) }
-        })fun cfgNow(): Cfg { val p = Llm.byId(pid); return Cfg(p, key.text.toString().trim(), model.text.toString().trim().ifEmpty { p.model }, base.text.toString().trim().ifEmpty { p.base }) }
+        })
+
+        fun cfgNow(): Cfg {
+            val p = Llm.byId(pid)
+            return Cfg(p, key.text.toString().trim(), model.text.toString().trim().ifEmpty { p.model }, base.text.toString().trim().ifEmpty { p.base })
+        }
+
         fun save(cf: Cfg) {
             Brain.p().edit().putString("key", cf.key.ifEmpty { "none" }).putString("prov", cf.prov.id).putString("model", cf.model).putString("base", cf.base).apply()
             msg.text = "Saved"; after()
@@ -240,8 +254,8 @@ class MainActivity : Activity() {
         if (pendingLive) { pendingLive = false; if (granted(Manifest.permission.RECORD_AUDIO)) startForegroundService(Intent(this, VoiceService::class.java)) }
         if (content != null) show(tab)
     }
-
-    // ---------- HOME: orb + chat ----------
+    
+// ---------- HOME: orb + chat ----------
     private fun bubble(text: String, mine: Boolean): View = tv(text, 14f, if (mine) CY else Color.WHITE).apply {
         background = shape(if (mine) 0xFF06161C.toInt() else CARD, if (mine) CY else LINE, 18)
         setPadding(dp(14), dp(9), dp(14), dp(9))
@@ -412,7 +426,7 @@ class MainActivity : Activity() {
         })
         val sk = field("Voice key (only if different from the AI key)").apply { setText(Brain.p().getString("sttkey", "")); isSingleLine = true }
         k.addView(sk); k.addView(pill("Save voice key") { Brain.p().edit().putString("sttkey", sk.text.toString().trim()).apply(); show(3) })
-        
+
         k = sec(c, "Assistant voice")
         choices(k, "Speed", "rate", 1.05f, listOf("Slow" to 0.85f, "Normal" to 1.05f, "Fast" to 1.3f, "Faster" to 1.55f))
         choices(k, "Pitch", "pitch", 1.0f, listOf("Deep" to 0.8f, "Normal" to 1.0f, "Bright" to 1.25f))
