@@ -1,6 +1,10 @@
 package com.vishu.jarvis2
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -40,7 +44,6 @@ class JarvisService : AccessibilityService() {
         return n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-
     class Snap(val text: String, val nodes: List<AccessibilityNodeInfo>, val pkg: String)
 
     /** A numbered list of what is on screen so the agent can say "click 7". */
@@ -78,7 +81,6 @@ class JarvisService : AccessibilityService() {
 
     fun scrollNode(n: AccessibilityNodeInfo): Boolean = n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
 
-
     /** First node whose text or description contains one of the labels (used for quick-settings tiles). */
     fun findNode(labels: List<String>): AccessibilityNodeInfo? {
         val root = safe(rootInActiveWindow) ?: return null
@@ -87,7 +89,7 @@ class JarvisService : AccessibilityService() {
     }
 
     fun pressEnter(n: AccessibilityNodeInfo?): Boolean {
-        if (n == null || android.os.Build.VERSION.SDK_INT < 30) return false
+        if (n == null || Build.VERSION.SDK_INT < 30) return false
         return n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
     }
 
@@ -119,13 +121,12 @@ class JarvisService : AccessibilityService() {
         "quick" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
         "power" -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
         "split" -> performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
-        "lock" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
-        "screenshot" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) else false
+        "lock" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
+        "screenshot" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) else false
         else -> false
     }
-}
 
-// FIX: Screen swipe
+    // Screen swipe
     fun swipe(direction: String): Boolean {
         if (Build.VERSION.SDK_INT < 24) return false
         if (safe(rootInActiveWindow) == null) return false
@@ -147,13 +148,13 @@ class JarvisService : AccessibilityService() {
         }
 
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 350))
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 350L))
             .build()
 
         return dispatchGesture(gesture, null, null)
     }
 
-    // FIX: Long press
+    // Long press
     fun longPress(labels: List<String>): Boolean {
         val root = safe(rootInActiveWindow) ?: return false
 
@@ -181,7 +182,7 @@ class JarvisService : AccessibilityService() {
                     }
 
                     val gesture = GestureDescription.Builder()
-                        .addStroke(GestureDescription.StrokeDescription(path, 0, 800))
+                        .addStroke(GestureDescription.StrokeDescription(path, 0L, 800L))
                         .build()
 
                     if (dispatchGesture(gesture, null, null)) return true
@@ -192,39 +193,16 @@ class JarvisService : AccessibilityService() {
         return false
     }
 
-    // FIX: Currently focused input field
+    // Currently focused input field
     fun focused(): AccessibilityNodeInfo? {
         val root = safe(rootInActiveWindow) ?: return null
         val node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
         return if (node.isPassword) null else node
     }
 
-    // FIX: Paste and other edit actions
+    // Paste and other edit actions
     fun editAction(action: Int): Boolean {
         val node = focused() ?: return false
         return node.performAction(action)
-    }
-
-    fun scroll(): Boolean {
-        val root = safe(rootInActiveWindow) ?: return false
-        fun find(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-            if (n.isScrollable) return n
-            for (k in 0 until n.childCount) n.getChild(k)?.let { r -> find(r)?.let { return it } }
-            return null
-        }
-        return find(root)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) ?: false
-    }
-
-    fun global(name: String) = when (name) {
-        "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
-        "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
-        "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
-        "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
-        "quick" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-        "power" -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
-        "split" -> performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
-        "lock" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
-        "screenshot" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) else false
-        else -> false
     }
 }
