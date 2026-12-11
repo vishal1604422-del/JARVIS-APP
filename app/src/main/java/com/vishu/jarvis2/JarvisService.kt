@@ -124,3 +124,107 @@ class JarvisService : AccessibilityService() {
         else -> false
     }
 }
+
+// FIX: Screen swipe
+    fun swipe(direction: String): Boolean {
+        if (Build.VERSION.SDK_INT < 24) return false
+        if (safe(rootInActiveWindow) == null) return false
+
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        val h = resources.displayMetrics.heightPixels.toFloat()
+
+        val points = when (direction.lowercase()) {
+            "up" -> floatArrayOf(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.22f)
+            "down" -> floatArrayOf(w * 0.5f, h * 0.22f, w * 0.5f, h * 0.78f)
+            "left" -> floatArrayOf(w * 0.82f, h * 0.5f, w * 0.18f, h * 0.5f)
+            "right" -> floatArrayOf(w * 0.18f, h * 0.5f, w * 0.82f, h * 0.5f)
+            else -> return false
+        }
+
+        val path = Path().apply {
+            moveTo(points[0], points[1])
+            lineTo(points[2], points[3])
+        }
+
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 350))
+            .build()
+
+        return dispatchGesture(gesture, null, null)
+    }
+
+    // FIX: Long press
+    fun longPress(labels: List<String>): Boolean {
+        val root = safe(rootInActiveWindow) ?: return false
+
+        for (label in labels) {
+            val node = root.findAccessibilityNodeInfosByText(label).firstOrNull()
+                ?: continue
+
+            if (node.isPassword) continue
+
+            if (node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+                return true
+            }
+
+            if (Build.VERSION.SDK_INT >= 24) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+
+                if (!bounds.isEmpty) {
+                    val x = bounds.centerX().toFloat()
+                    val y = bounds.centerY().toFloat()
+
+                    val path = Path().apply {
+                        moveTo(x, y)
+                        lineTo(x, y)
+                    }
+
+                    val gesture = GestureDescription.Builder()
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, 800))
+                        .build()
+
+                    if (dispatchGesture(gesture, null, null)) return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // FIX: Currently focused input field
+    fun focused(): AccessibilityNodeInfo? {
+        val root = safe(rootInActiveWindow) ?: return null
+        val node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        return if (node.isPassword) null else node
+    }
+
+    // FIX: Paste and other edit actions
+    fun editAction(action: Int): Boolean {
+        val node = focused() ?: return false
+        return node.performAction(action)
+    }
+
+    fun scroll(): Boolean {
+        val root = safe(rootInActiveWindow) ?: return false
+        fun find(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (n.isScrollable) return n
+            for (k in 0 until n.childCount) n.getChild(k)?.let { r -> find(r)?.let { return it } }
+            return null
+        }
+        return find(root)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) ?: false
+    }
+
+    fun global(name: String) = when (name) {
+        "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
+        "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
+        "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+        "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        "quick" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        "power" -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+        "split" -> performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+        "lock" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
+        "screenshot" -> if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) else false
+        else -> false
+    }
+}
