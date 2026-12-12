@@ -1,7 +1,107 @@
 package com.vishu.jarvis2
 
 import android.content.Context
+import org.json.package com.vishu.jarvis2
+
+import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Routines / macros: a name + a list of voice commands.
+ * Say the name (e.g. "good morning") and all commands run one after another.
+ * Create one by voice: "routine banao subah jisme time batao phir torch on karo"
+ */
+object JarvisRoutines {
+
+    private fun sp(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences("jarvis_routines", Context.MODE_PRIVATE)
+
+    private fun save(ctx: Context, o: JSONObject) {
+        sp(ctx).edit().putString("r", o.toString()).apply()
+    }
+
+    private fun all(ctx: Context): JSONObject {
+        val s = sp(ctx).getString("r", null)
+        if (s != null) {
+            try { return JSONObject(s) } catch (e: Exception) { }
+        }
+        val d = JSONObject()
+        d.put("good morning", JSONArray(listOf("टाइम बताओ", "तारीख बताओ", "battery kitni hai", "notification padho")))
+        d.put("good night", JSONArray(listOf("volume 20", "do not disturb on")))
+        save(ctx, d)
+        return d
+    }
+
+    fun names(ctx: Context): List<String> = all(ctx).keys().asSequence().toList()
+
+    fun describe(ctx: Context): String {
+        val n = names(ctx)
+        return if (n.isEmpty()) "कोई रूटीन नहीं है" else "आपके रूटीन: " + n.joinToString(", ")
+    }
+
+    /** Handles "routine banao ..." and "routine hatao ...". Returns a reply, or null if not about routines. */
+    fun parseCreate(ctx: Context, t: String): String? {
+        val rm = Regex("^(?:routine|रूटीन|macro|मैक्रो)\\s+(?:hatao|delete|remove|हटाओ)\\s+(.+)$").find(t)
+        if (rm != null) {
+            val o = all(ctx)
+            val n = rm.groupValues[1].trim()
+            return if (o.has(n)) {
+                o.remove(n)
+                save(ctx, o)
+                "रूटीन '$n' हटा दिया"
+            } else {
+                "'$n' नाम का रूटीन नहीं मिला"
+            }
+        }
+
+        val m = Regex(
+            "^(?:routine|रूटीन|macro|मैक्रो)\\s+(?:banao|bana|add|save|बनाओ|बना)\\s+(.+?)\\s+(?:jisme|jismein|जिसमें|that|which)\\s+(.+)$"
+        ).find(t) ?: return null
+
+        val name = m.groupValues[1].trim()
+        val cmds = m.groupValues[2]
+            .split(Regex("\\s+(?:phir|fir|फिर|then|aur|और)\\s+|\\s*,\\s*"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (name.isEmpty() || cmds.isEmpty()) return "रूटीन में कौन से काम डालूँ?"
+
+        val o = all(ctx)
+        o.put(name, JSONArray(cmds))
+        save(ctx, o)
+        return "रूटीन '$name' बन गया, इसमें ${cmds.size} काम हैं"
+    }
+
+    /** If the spoken text contains a routine name, returns that name. */
+    fun findByText(ctx: Context, t: String): String? {
+        if (Regex("(?:banao|bana|add|save|hatao|delete|remove|बनाओ|हटाओ)").containsMatchIn(t)) return null
+        return names(ctx).firstOrNull { it.length >= 3 && t.contains(it.lowercase()) }
+    }
+
+    /** Starts the routine in the background. The final result goes to PhoneCommands.onAsyncReply. */
+    fun run(ctx: Context, name: String): String {
+        val app = ctx.applicationContext
+        val cmds: List<String> = try {
+            val a = all(app).getJSONArray(name)
+            (0 until a.length()).map { a.getString(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (cmds.isEmpty()) return "रूटीन '$name' खाली है"
+
+        Thread {
+            val out = ArrayList<String>()
+            for (c in cmds) {
+                if (c.lowercase().contains(name.lowercase())) continue   // never call itself
+                val r = try { PhoneCommands.run(app, c) } catch (e: Exception) { null }
+                if (!r.isNullOrBlank()) out.add(r)
+                Thread.sleep(1200)
+            }
+            if (out.isNotEmpty()) PhoneCommands.onAsyncReply?.invoke(out.joinToString(". "))
+        }.start()
+        return "रूटीन '$name' शुरू कर रहा हूँ"
+    }
+}JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
