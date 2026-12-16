@@ -58,7 +58,7 @@ class MainActivity : Activity() {
 
     // ---------- small UI helpers ----------
     private fun dp(i: Int) = (i * resources.displayMetrics.density).toInt()
-    private fun shape(fill: Int, stroke: Int, r: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(r).toFloat(); setStroke(dp(1), stroke) }
+    private fun shape(fill: Int, stroke: Int, r: Int) = GradientDrawable().apply { setColor(if (fill == CY) 0xD95EE7FF.toInt() else 0x1FFFFFFF); cornerRadius = dp(r).toFloat() }
     private fun tv(t: String, sz: Float, c: Int = Color.WHITE) = TextView(this).apply { text = t; textSize = sz; setTextColor(c) }
     private fun lp(w: Int, h: Int, l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) = LinearLayout.LayoutParams(w, h).apply { setMargins(dp(l), dp(t), dp(r), dp(b)) }
     private fun pill(t: String, filled: Boolean = false, f: () -> Unit): TextView = TextView(this).apply {
@@ -215,9 +215,9 @@ class MainActivity : Activity() {
             val v = item(labels[i], i); navs.add(v)
             nav.addView(v, LinearLayout.LayoutParams(0, -2, 1f))
             if (i == 1) {
-                val live = tv("LIVE", 12f, BG).apply {
+                val live = tv("LIVE", 12f, Color.WHITE).apply {
                     gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.1f
-                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(CY, VI)).apply { shape = GradientDrawable.OVAL }
+                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0x555EE7FF, 0x55B07CFF)).apply { shape = GradientDrawable.OVAL }
                     setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); toggleLive() }
                 }
                 liveB = live
