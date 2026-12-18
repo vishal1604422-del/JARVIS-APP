@@ -130,6 +130,7 @@ class MainActivity : Activity() {
     // ---------- lifecycle ----------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); Brain.init(this); Brain.unmuteBeeps()
+        UpdateCheckWorker.schedule(this)
         window.statusBarColor = BG; window.navigationBarColor = BG
         if (Brain.key().isEmpty()) onboarding() else shell()
     }
