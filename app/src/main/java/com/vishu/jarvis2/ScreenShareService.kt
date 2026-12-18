@@ -89,7 +89,7 @@ class ScreenShareService : Service() {
         if (image == null) return
         image.use { img ->
             // Never capture known private or protected app screens.
-            if (JarvisService.i?.isPrivateScreen() == true) { latestJpeg = null; return }
+            if (JarvisService.i?.isPrivateScreen() != false) { latestJpeg = null; return }
             try {
                 val p = img.planes[0]; val pixel = p.pixelStride; val row = p.rowStride
                 val paddedWidth = row / pixel
