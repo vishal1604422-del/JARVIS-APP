@@ -58,7 +58,11 @@ class MainActivity : Activity() {
 
     // ---------- small UI helpers ----------
     private fun dp(i: Int) = (i * resources.displayMetrics.density).toInt()
-    private fun shape(fill: Int, stroke: Int, r: Int) = GradientDrawable().apply { setColor(if (fill == CY) 0xD95EE7FF.toInt() else 0x1FFFFFFF); cornerRadius = dp(r).toFloat() }
+    private fun shape(fill: Int, stroke: Int, r: Int) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(r).toFloat()
+        setStroke(dp(1).coerceAtLeast(1), if (stroke == Color.TRANSPARENT) stroke else (stroke and 0x00FFFFFF) or 0x88000000.toInt())
+    }
     private fun tv(t: String, sz: Float, c: Int = Color.WHITE) = TextView(this).apply { text = t; textSize = sz; setTextColor(c) }
     private fun lp(w: Int, h: Int, l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) = LinearLayout.LayoutParams(w, h).apply { setMargins(dp(l), dp(t), dp(r), dp(b)) }
     private fun pill(t: String, filled: Boolean = false, f: () -> Unit): TextView = TextView(this).apply {
@@ -69,7 +73,12 @@ class MainActivity : Activity() {
         setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); f() }
     }
     private fun card(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; background = shape(CARD, LINE, 22)
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xE8172033.toInt(), 0xD90A1020.toInt())).apply {
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(1), 0x665EE7FF)
+        }
+        elevation = dp(3).toFloat()
         setPadding(dp(20), dp(18), dp(20), dp(18)); layoutParams = lp(-1, -2, 0, 14, 0, 14)
     }
     private fun field(hint: String) = EditText(this).apply {
@@ -205,19 +214,28 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(0, dp(26), 0, 0) }
         val fl = FrameLayout(this); content = fl
         root.addView(fl, LinearLayout.LayoutParams(-1, 0, 1f))
-        val nav = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(12)); setBackgroundColor(BG) }
-        navs.clear()
-        fun item(label: String, i: Int): TextView = tv(label, 11f, DIM).apply {
-            letterSpacing = 0.14f; gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(18)); setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); show(i) }
+        val nav = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(8), dp(8))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xE61B263B.toInt(), 0xE60A1020.toInt())).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), 0x665EE7FF)
+            }
+            elevation = dp(12).toFloat()
         }
-        val labels = listOf("HOME", "AUTO", "ACTIVITY", "SETTINGS")
+        navs.clear()
+        fun item(label: String, i: Int): TextView = tv(label, 22f, DIM).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13))
+            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); show(i) }
+        }
+        val labels = listOf("⌂", "✧", "◷", "⚙")
         for (i in labels.indices) {
             val v = item(labels[i], i); navs.add(v)
             nav.addView(v, LinearLayout.LayoutParams(0, -2, 1f))
             if (i == 1) {
-                val live = tv("LIVE", 12f, Color.WHITE).apply {
+                val live = tv("●", 18f, Color.WHITE).apply {
                     gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.1f
-                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0x555EE7FF, 0x55B07CFF)).apply { shape = GradientDrawable.OVAL }
+                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF5EE7FF.toInt(), 0xFF8C6BFF.toInt())).apply { shape = GradientDrawable.OVAL }
                     setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); toggleLive() }
                 }
                 liveB = live
