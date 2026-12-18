@@ -55,7 +55,7 @@ object UiTheme {
         else -> 0xFF6B6488.toInt()
     }
 
-    fun box(ctx: Context, fillAlpha: Int = 26, strokeAlpha: Int = 150, radiusDp: Float = 8f, color: Int = accent): GradientDrawable {
+    fun box(ctx: Context, fillAlpha: Int = 48, strokeAlpha: Int = 48, radiusDp: Float = 8f, color: Int = accent): GradientDrawable {
         val density = ctx.resources.displayMetrics.density
         val d = GradientDrawable()
         d.setColor(alpha(color, fillAlpha))
