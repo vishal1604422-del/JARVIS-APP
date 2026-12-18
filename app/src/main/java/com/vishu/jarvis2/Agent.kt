@@ -28,7 +28,10 @@ Never press buttons that pay, buy, transfer money, place an order or delete an a
                 val snap = s.snapshot()
                 val screen = if (snap == null) "(screen not available)" else if (snap.text.isEmpty()) "(this app is private and cannot be read)" else snap.text
                 val prompt = "GOAL: $goal\nPREVIOUS: " + log.takeLast(6).joinToString(" | ") + "\nAPP: " + (snap?.pkg ?: "") + "\nSCREEN:\n" + screen
-                val j = Llm.parse(Llm.askWith(cfg, SYS, prompt)) ?: break
+                val frame = if (ScreenShareService.active && !s.isPrivateScreen()) ScreenShareService.latestJpeg?.copyOf() else null
+                val response = if (frame != null) Llm.askWithImage(cfg, SYS, prompt + "\nA live screenshot is attached. Use both the accessibility labels and the image to understand the current display.", frame)
+                    else Llm.askWith(cfg, SYS, prompt)
+                val j = Llm.parse(response) ?: break
                 val act = j.optJSONObject("action")
                 if (j.optBoolean("done", false) || act == null) { result = j.optString("say", "Done."); break }
                 val type = act.optString("type"); val id = act.optInt("id", -1); val text = act.optString("text")
