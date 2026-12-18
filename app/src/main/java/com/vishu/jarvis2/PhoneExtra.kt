@@ -297,7 +297,7 @@ object PhoneExtra {
         }
         if (has(t, "kisne message bheja", "किसने मैसेज भेजा", "last notification kiska")) {
             if (JarvisNotifications.i == null) return "पहले Notification access चालू करो"
-            return JarvisNotifications.summary(1)
+            return JarvisNotifications.summary()
         }
         if (has(t, "kitne notification", "कितने नोटिफिकेशन")) {
             val n = JarvisNotifications.i ?: return "पहले Notification access चालू करो"
