@@ -95,7 +95,7 @@ object Brain {
         override fun run() {
             if (on && earMode() && !Ear.running()) {
                 val src = if (flag("talkover", false)) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-                Ear.start(src, { on && !busy && !(speaking && !flag("talkover", false)) }, { pcm -> onUtterance(pcm) }, { m -> main.post { lastA = m; notifyUi() } })
+                Ear.start(app, src, { on && !busy && !(speaking && !flag("talkover", false)) }, { pcm -> onUtterance(pcm) }, { m -> main.post { lastA = m; notifyUi() } })
             }
             if (on) main.postDelayed(this, 5000)
         }
