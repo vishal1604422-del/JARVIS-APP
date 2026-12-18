@@ -14,9 +14,22 @@ object JarvisMemory {
     private const val TURNS = "turns"
     private const val MAX_TURNS = 12
     private const val MAX_FACTS = 60
+    private const val ENABLED = "memory_enabled"
 
     private fun sp(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+
+    fun isEnabled(ctx: Context): Boolean = sp(ctx).getBoolean(ENABLED, true)
+
+    fun setEnabled(ctx: Context, enabled: Boolean) {
+        sp(ctx).edit().putBoolean(ENABLED, enabled).apply()
+    }
+
+    fun factCount(ctx: Context): Int = readFacts(ctx).length()
+
+    fun clearTurns(ctx: Context) {
+        sp(ctx).edit().remove(TURNS).apply()
+    }
 
     private fun readFacts(ctx: Context): JSONObject =
         try { JSONObject(sp(ctx).getString(FACTS, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
