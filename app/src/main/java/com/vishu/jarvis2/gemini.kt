@@ -161,8 +161,12 @@ You may get SCREEN text of the current app; use it to answer questions about the
     fun askWith(c: Cfg, sys: String, text: String): String = retry(c) { m -> run(c, m, sys, listOf("user" to text), null, null) }
 
     private fun audioPart(wav: ByteArray) = JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.encodeToString(wav, Base64.NO_WRAP)))
+    private fun imagePart(jpeg: ByteArray) = JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP)))
 
-    private fun run(c: Cfg, model: String, sys: String, hist: List<Pair<String, String>>, screen: String?, wav: ByteArray?): String {
+    fun askWithImage(c: Cfg, sys: String, text: String, jpeg: ByteArray): String =
+        retry(c) { m -> run(c, m, sys, listOf("user" to text), null, null, jpeg) }
+
+    private fun run(c: Cfg, model: String, sys: String, hist: List<Pair<String, String>>, screen: String?, wav: ByteArray?, image: ByteArray? = null): String {
         when (c.prov.kind) {
             "gemini" -> {
                 val t = turns(hist, screen, "model"); val contents = JSONArray()
@@ -170,6 +174,7 @@ You may get SCREEN text of the current app; use it to answer questions about the
                     val parts = JSONArray(); val last = i == t.lastIndex
                     if (wav != null && last) parts.put(audioPart(wav))
                     parts.put(JSONObject().put("text", if (wav != null && last) "(The user's voice message is the audio clip.)" else text))
+                    if (image != null && last) parts.put(imagePart(image))
                     contents.put(JSONObject().put("role", role).put("parts", parts))
                 }
                 if (wav != null && t.isEmpty()) contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(audioPart(wav))))
@@ -180,7 +185,15 @@ You may get SCREEN text of the current app; use it to answer questions about the
             }
             "anthropic" -> {
                 if (wav != null) throw Exception("This provider cannot hear audio")
-                val msgs = JSONArray(); for ((r, t) in turns(hist, screen, "assistant")) msgs.put(JSONObject().put("role", r).put("content", t))
+                val msgs = JSONArray(); val ts = turns(hist, screen, "assistant")
+                for ((idx, pair) in ts.withIndex()) {
+                    val (r, t) = pair
+                    val content: Any = if (image != null && idx == ts.lastIndex && r == "user") JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", t))
+                        .put(JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", Base64.encodeToString(image, Base64.NO_WRAP))))
+                    else t
+                    msgs.put(JSONObject().put("role", r).put("content", content))
+                }
                 val body = JSONObject().put("model", model).put("max_tokens", 600).put("system", sys).put("messages", msgs)
                 val r = post(c.base.trimEnd('/') + "/messages", mapOf("x-api-key" to c.key.trim(), "anthropic-version" to "2023-06-01"), body.toString())
                 val arr = JSONObject(r).getJSONArray("content"); val sb = StringBuilder()
@@ -191,7 +204,15 @@ You may get SCREEN text of the current app; use it to answer questions about the
                 if (wav != null) throw Exception("This provider cannot hear audio")
                 if (c.base.isEmpty()) throw Exception("Enter the Base URL for this provider in Settings")
                 val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", sys))
-                for ((r, t) in turns(hist, screen, "assistant")) msgs.put(JSONObject().put("role", r).put("content", t))
+                val ts = turns(hist, screen, "assistant")
+                for ((idx, pair) in ts.withIndex()) {
+                    val (r, t) = pair
+                    val content: Any = if (image != null && idx == ts.lastIndex && r == "user") JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", t))
+                        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + Base64.encodeToString(image, Base64.NO_WRAP))))
+                    else t
+                    msgs.put(JSONObject().put("role", r).put("content", content))
+                }
                 val body = JSONObject().put("model", model).put("messages", msgs).put("max_tokens", 600)
                 val r = post(c.base.trimEnd('/') + "/chat/completions", mapOf("Authorization" to "Bearer " + c.key.trim().ifEmpty { "none" }), body.toString())
                 return JSONObject(r).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
