@@ -21,6 +21,7 @@ import java.util.Locale
  * onHeard(text the user said), onSaid(text JARVIS said).
  */
 object JarvisVoice {
+    @Volatile var liveMuted = false
     private const val PREF = "jarvis_voice"
 
     @Volatile var onState: ((String) -> Unit)? = null
