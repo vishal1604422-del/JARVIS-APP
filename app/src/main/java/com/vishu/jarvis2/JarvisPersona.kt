@@ -27,4 +27,21 @@ object JarvisPersona {
     fun setNick(ctx: Context, value: String) {
         prefs(ctx).edit().putString("nick", value.trim().take(30)).apply()
     }
+    
+    fun system(ctx: Context): String {
+        val name = assistantName(ctx)
+        val nick = nick(ctx)
+        val tone = when (style(ctx).lowercase()) {
+            "friendly" -> "Be warm, friendly and conversational."
+            "professional" -> "Be clear, respectful and professional."
+            "funny" -> "Use light, appropriate humor when it fits."
+            else -> "Be natural, helpful and concise."
+        }
+        val language = when (langStyle(ctx).lowercase()) {
+            "hindi" -> "Reply in Hindi."
+            "english" -> "Reply in English."
+            else -> "Reply in the language used by the user."
+        }
+        return "You are $name, a helpful phone assistant. Address the user as $nick when natural. $tone $language Be honest about limitations and never claim an action succeeded unless it did."
+    }
 }
