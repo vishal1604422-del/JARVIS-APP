@@ -119,7 +119,7 @@ object Brain {
         on = true; errs = 0; busy = false
         if (earMode()) {
             val src = if (flag("talkover", false)) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-            Ear.start(src, { on && !busy && !(speaking && !flag("talkover", false)) }, { pcm -> onUtterance(pcm) },
+            Ear.start(app, src, { on && !busy && !(speaking && !flag("talkover", false)) }, { pcm -> onUtterance(pcm) },
                 { m -> main.post { lastA = m; on = false; changeState("Standby") } })
         } else if (flag("quiet", true)) beeps(true)
         changeState("Listening")
