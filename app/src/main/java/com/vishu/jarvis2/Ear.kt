@@ -1,6 +1,10 @@
 package com.vishu.jarvis2
 
+import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioDeviceInfo
+import android.os.Build
 import android.media.AudioRecord
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
@@ -29,7 +33,7 @@ object Ear {
         for (s in f) { o.write(s.toInt() and 255); o.write((s.toInt() shr 8) and 255) }
     }
 
-    fun start(source: Int, gate: () -> Boolean, onUtt: (ByteArray) -> Unit, onFail: (String) -> Unit) {
+    fun start(context: Context, source: Int, gate: () -> Boolean, onUtt: (ByteArray) -> Unit, onFail: (String) -> Unit) {
         if (run) return
         run = true
         gen++
@@ -44,6 +48,17 @@ object Ear {
                 if (minB <= 0) throw IllegalStateException("This device does not support 16 kHz microphone capture.")
                 rec = AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minB, FRAME * 64))
                 if (rec.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Microphone could not start. Check permission and close other apps using the mic.")
+
+                // Route input to a connected headset mic when Android exposes one.
+                // Bluetooth LE audio is queried only on Android 12+; built-in mic remains fallback.
+                try {
+                    val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val inputs = am.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                    val preferred = inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                        ?: if (Build.VERSION.SDK_INT >= 31) inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } else null
+                        ?: inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
+                    if (preferred != null) rec.setPreferredDevice(preferred)
+                } catch (_: Exception) { }
 
                 // Use hardware voice cleanup when supported; each effect is optional.
                 try { if (NoiseSuppressor.isAvailable()) noiseSuppressor = NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) {}
@@ -82,8 +97,8 @@ object Ear {
                     var sum = 0.0
                     for (i in 0 until n) sum += buf[i].toDouble() * buf[i].toDouble()
                     val rms = Math.sqrt(sum / n)
-                    val threshold = maxOf(220.0, floor * 2.0 + 120.0)
-                    val voiceThreshold = maxOf(160.0, floor * 1.55 + 90.0)
+                    val threshold = maxOf(190.0, floor * 1.85 + 95.0)
+                    val voiceThreshold = maxOf(140.0, floor * 1.4 + 75.0)
 
                     if (!gate()) {
                         speech = false; utt.reset(); loud = 0; quiet = 0; voiced = 0; pre.clear()
