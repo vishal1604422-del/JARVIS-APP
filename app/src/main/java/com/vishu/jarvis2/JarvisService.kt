@@ -23,6 +23,8 @@ class JarvisService : AccessibilityService() {
         return if (blocked.any { p.contains(it) }) null else root
     }
 
+    fun isPrivateScreen(): Boolean = safe(rootInActiveWindow) == null
+
     fun screenText(): String? {
         val root = safe(rootInActiveWindow) ?: return null
         val sb = StringBuilder()
