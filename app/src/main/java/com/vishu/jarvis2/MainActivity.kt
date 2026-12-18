@@ -74,16 +74,16 @@ class MainActivity : Activity() {
     }
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xE8172033.toInt(), 0xD90A1020.toInt())).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0x80172033.toInt(), 0x700A1020.toInt())).apply {
             cornerRadius = dp(22).toFloat()
-            setStroke(dp(1), 0x665EE7FF)
+            setStroke(dp(1), 0x225EE7FF)
         }
         elevation = dp(3).toFloat()
         setPadding(dp(20), dp(18), dp(20), dp(18)); layoutParams = lp(-1, -2, 0, 14, 0, 14)
     }
     private fun field(hint: String) = EditText(this).apply {
         this.hint = hint; setHintTextColor(DIM); setTextColor(Color.WHITE); textSize = 14f
-        inputType = InputType.TYPE_CLASS_TEXT; background = shape(BG, LINE, 16)
+        inputType = InputType.TYPE_CLASS_TEXT; background = shape(0x55202B40, 0x335EE7FF, 16)
         setPadding(dp(16), dp(12), dp(16), dp(12)); layoutParams = lp(-1, -2, 0, 8, 0, 8)
     }
     private fun page(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(14), dp(22), dp(24)) }
@@ -217,7 +217,7 @@ class MainActivity : Activity() {
         val nav = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(5), dp(8), dp(8))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xE61B263B.toInt(), 0xE60A1020.toInt())).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0x801B263B.toInt(), 0x700A1020.toInt())).apply {
                 cornerRadius = dp(24).toFloat()
                 // No outline: keep the navigation icons visually clean.
             }
