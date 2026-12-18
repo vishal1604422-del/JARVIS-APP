@@ -539,7 +539,7 @@ class MainActivity : Activity() {
         k = sec(c, "Privacy")
         val m = Brain.mem()
         item(k, "What it knows", if (m.isEmpty()) "Nothing yet." else m, pill("Forget") { Brain.p().edit().remove("mem").apply(); show(3) })
-        item(k, "What leaves the phone", "Only what you ask goes to your AI, plus screen text when Phone control is on. Nothing else.", null)
+        item(k, "What leaves the phone", "Only what you ask goes to your AI. Screen text is included when Phone control is enabled; screen images are shared only while you explicitly enable Live screen monitoring and ask JARVIS to perform a task.", null)
         item(k, "Standby", "While waiting, JARVIS only listens for the end of your sentence. The AI is called only after you speak.", null)
         return scroll(c)
     }
