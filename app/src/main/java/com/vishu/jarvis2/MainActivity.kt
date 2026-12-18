@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.media.projection.MediaProjectionManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -37,6 +38,7 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : Activity() {
+    private val screenShareRequest = 9201
     private val BG = 0xFF000000.toInt(); private val CY = 0xFF5EE7FF.toInt(); private val VI = 0xFFB07CFF.toInt()
     private val DIM = 0xFF7D879C.toInt(); private val LINE = 0xFF16233A.toInt(); private val CARD = 0xFF05080F.toInt()
     private var tab = 0
@@ -113,7 +115,17 @@ class MainActivity : Activity() {
         val f = File(filesDir, "avatar.png"); return if (f.exists()) BitmapFactory.decodeFile(f.path) else null
     }
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        if (req == 77 && res == RESULT_OK && data?.data != null) {
+        if (req == screenShareRequest) {
+            if (res == RESULT_OK && data != null) {
+                val i = Intent(this, ScreenShareService::class.java).apply {
+                    putExtra(ScreenShareService.EXTRA_RESULT, res)
+                    putExtra(ScreenShareService.EXTRA_DATA, data)
+                }
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                Tools.toast("Live screen sharing started. JARVIS can now view frames during tasks.")
+            } else Tools.toast("Screen sharing was not started.")
+            if (content != null) show(tab)
+        } else if (req == 77 && res == RESULT_OK && data?.data != null) {
             try {
                 val o = BitmapFactory.Options().apply { inSampleSize = 2 }
                 val bmp = contentResolver.openInputStream(data.data!!)?.use { BitmapFactory.decodeStream(it, null, o) }
@@ -493,7 +505,14 @@ class MainActivity : Activity() {
             open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
         perm(k, "Display over other apps", "For the floating orb.", Settings.canDrawOverlays(this)) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
-        perm(k, "Phone control", "Read your screen, tap, type and scroll inside any app when you ask. Banking, UPI, password and Settings apps are never read.", JarvisService.i != null) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        perm(k, "Phone control", "Read your screen, tap, type and scroll inside apps when you ask. Private apps are blocked.", JarvisService.i != null) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        item(k, "Live screen monitoring", if (ScreenShareService.active) "ON · JARVIS can inspect the shared display during an AI task." else "OFF · Start only when you want JARVIS to see the display.", pill(if (ScreenShareService.active) "Stop sharing" else "Start screen sharing", true) {
+            if (ScreenShareService.active) { ScreenShareService.stop(this); Tools.toast("Screen sharing stopped."); show(3) }
+            else {
+                val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                startActivityForResult(mgr.createScreenCaptureIntent(), screenShareRequest)
+            }
+        })
         perm(k, "Modify system settings", "For brightness and screen timeout.", Settings.System.canWrite(this)) { open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) }
         perm(k, "Do Not Disturb access", "Needed for silent mode and \"phone mute karo\".", nm.isNotificationPolicyAccessGranted) { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
         perm(k, "Install updates", "Lets JARVIS install its own new versions.", packageManager.canRequestPackageInstalls()) { open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
