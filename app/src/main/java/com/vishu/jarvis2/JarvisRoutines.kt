@@ -184,6 +184,19 @@ object JarvisRoutines {
         return if (bestScore >= 500) best else null
     }
 
+    /** Resolves a saved routine by its name, ID, or trigger phrase. */
+    fun run(context: Context, routineName: String): String {
+        val query = normalize(routineName)
+        val routine = synchronized(lock) {
+            readAll(context).firstOrNull {
+                it.id == routineName ||
+                    it.name.equals(routineName, ignoreCase = true) ||
+                    normalize(it.trigger) == query
+            }
+        } ?: return "रूटीन '$routineName' नहीं मिला।"
+        return run(context, routine)
+    }
+
     /** Executes the stored command through the same dispatcher used by normal phone commands. */
     fun run(context: Context, routine: Routine): String {
         val stack = activeRoutineIds.get()
