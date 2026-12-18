@@ -219,7 +219,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(5), dp(8), dp(8))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xE61B263B.toInt(), 0xE60A1020.toInt())).apply {
                 cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), 0x665EE7FF)
+                // No outline: keep the navigation icons visually clean.
             }
             elevation = dp(12).toFloat()
         }
