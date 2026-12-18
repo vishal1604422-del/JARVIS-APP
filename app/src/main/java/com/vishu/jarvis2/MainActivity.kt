@@ -13,6 +13,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.media.projection.MediaProjectionManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -45,7 +47,9 @@ class MainActivity : Activity() {
     private var content: FrameLayout? = null
     private var hState: TextView? = null; private var hSub: TextView? = null; private var hud: TextView? = null
     private var hChat: LinearLayout? = null; private var hScroll: ScrollView? = null
-    private var orbV: OrbView? = null; private var liveB: TextView? = null
+    private var orbV: OrbView? = null; private var hudView: HudDashboardView? = null; private var liveB: TextView? = null
+    private val tapTone by lazy { ToneGenerator(AudioManager.STREAM_SYSTEM, 32) }
+    private fun tapBeep() { try { tapTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 65) } catch (_: Exception) {} }
     private val navs = ArrayList<TextView>()
     private var pendingLive = false
 
@@ -53,6 +57,7 @@ class MainActivity : Activity() {
         hState?.text = if (s == "Standby" && Brain.on) "Listening" else s
         hSub?.text = if (Brain.on) "Live · talk any time" else "Tap LIVE and just talk"
         orbV?.amp = when (s) { "Speaking" -> 0.12f; "Listening" -> 0.07f; "Thinking" -> 0.1f; else -> 0.04f }
+        hudView?.stateLabel = if (Brain.on) s else "STANDBY"
         liveB?.text = if (Brain.on) "STOP" else "LIVE"
         hud?.text = hudText()
         fillChat()
@@ -72,7 +77,7 @@ class MainActivity : Activity() {
         setTextColor(if (filled) BG else CY); setPadding(dp(24), dp(12), dp(24), dp(12))
         background = shape(if (filled) CY else BG, CY, 40)
         layoutParams = lp(-2, -2, 6, 10, 6, 10)
-        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); f() }
+        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); tapBeep(); f() }
     }
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -239,7 +244,7 @@ class MainActivity : Activity() {
         navs.clear()
         fun item(label: String, i: Int): TextView = tv(label, 22f, DIM).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13))
-            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); show(i) }
+            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); tapBeep(); show(i) }
         }
         val labels = listOf("⌂", "✧", "◷", "⚙")
         for (i in labels.indices) {
@@ -249,7 +254,7 @@ class MainActivity : Activity() {
                 val live = tv("●", 18f, Color.WHITE).apply {
                     gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.1f
                     background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF5EE7FF.toInt(), 0xFF8C6BFF.toInt())).apply { shape = GradientDrawable.OVAL }
-                    setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); toggleLive() }
+                    setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tapBeep(); toggleLive() }
                 }
                 liveB = live
                 nav.addView(live, LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(8), 0, dp(8), 0) })
@@ -261,7 +266,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(i: Int) {
-        tab = i; hState = null; hSub = null; hud = null; hChat = null; hScroll = null; orbV = null
+        tab = i; hState = null; hSub = null; hud = null; hChat = null; hScroll = null; orbV = null; hudView = null
         for (k in navs.indices) navs[k].setTextColor(if (k == i) CY else DIM)
         content?.removeAllViews()
         val v = when (i) { 0 -> home(); 1 -> autos(); 2 -> activityTab(); else -> settings() }
@@ -312,12 +317,25 @@ class MainActivity : Activity() {
         if (Updater.newVersion > Updater.current(this)) c.addView(pill("Update available · tap to install", true) { doUpdate() })
         val notice = Brain.p().getString("remote_notice", "") ?: ""
         if (notice.isNotEmpty()) c.addView(tv(notice, 12f, DIM).apply { gravity = Gravity.CENTER })
-        val ov = OrbView(this); orbV = ov; ov.photo = avatar()
-        ov.setOnClickListener { if (Brain.speaking) Brain.interrupt() }
-        c.addView(ov, LinearLayout.LayoutParams(-1, 0, 1f))
-        val hs = tv("Standby", 28f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); gravity = Gravity.CENTER }
+        val dash = HudDashboardView(this)
+        hudView = dash
+        dash.stateLabel = if (Brain.on) Brain.state else "STANDBY"
+        val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
+        dash.batteryLabel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).toString() + "%"
+        dash.networkLabel = "DEVICE LINK"
+        dash.onAction = { action ->
+            when (action) {
+                "core" -> { if (Brain.speaking) Brain.interrupt() else toggleLive() }
+                "voice" -> toggleLive()
+                "device" -> Brain.submit("battery")
+                "quick" -> show(1)
+                else -> Brain.submit("time")
+            }
+        }
+        c.addView(dash, LinearLayout.LayoutParams(-1, dp(360)))
+        val hs = tv("Standby", 22f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); gravity = Gravity.CENTER }
         hState = hs; c.addView(hs)
-        val sub = tv("", 12f, DIM).apply { gravity = Gravity.CENTER }; hSub = sub; c.addView(sub)
+        val sub = tv("", 11f, DIM).apply { gravity = Gravity.CENTER }; hSub = sub; c.addView(sub)
         val chips = LinearLayout(this).apply { gravity = Gravity.CENTER }
         for (n in listOf("torch", "battery", "time")) chips.addView(pill(n.replaceFirstChar { it.uppercase() }) { Brain.submit(n) })
         c.addView(chips, lp(-1, -2, 0, 4, 0, 0))
