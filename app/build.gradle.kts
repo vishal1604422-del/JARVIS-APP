@@ -14,6 +14,10 @@ val hasStableSigning = !signingStorePath.isNullOrBlank() &&
     !signingKeyPassword.isNullOrBlank() &&
     file(signingStorePath).exists()
 
+check(hasStableSigning) {
+    "JARVIS release signing is required. Configure ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD; refusing to create an APK with a temporary debug key."
+}
+
 android {
     namespace = "com.vishu.jarvis2"
     compileSdk = 34
@@ -39,11 +43,7 @@ android {
 
     buildTypes {
         getByName("debug") {
-            signingConfig = if (hasStableSigning) {
-                signingConfigs.getByName("stable")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("stable")
         }
     }
 
