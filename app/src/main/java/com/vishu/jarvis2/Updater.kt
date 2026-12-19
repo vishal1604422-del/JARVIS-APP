@@ -49,8 +49,33 @@ object Updater {
 
     /** True when a newer APK exists in the latest GitHub release. Call off the main thread. */
     fun check(ctx: Context): Boolean {
-        val j = JSONObject(get("https://api.github.com/repos/$OWNER/$REPO/releases/latest"))
-        val tag = j.optString("tag_name", ""); val n = Regex("(\\d+)$").find(tag)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        // GitHub's /releases/latest can briefly point to an older build when
+        // several Actions runs publish concurrently. Inspect recent releases
+        // and select the highest numeric build tag instead of trusting publish order.
+        val releases = JSONArray(get("https://api.github.com/repos/$OWNER/$REPO/releases?per_page=30"))
+        var best: JSONObject? = null
+        var bestVersion = 0L
+        for (i in 0 until releases.length()) {
+            val release = releases.optJSONObject(i) ?: continue
+            if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) continue
+            val tag = release.optString("tag_name", "")
+            val version = Regex("(\\d+)$").find(tag)?.groupValues?.get(1)?.toLongOrNull() ?: continue
+            if (version > bestVersion) {
+                val assets = release.optJSONArray("assets") ?: JSONArray()
+                var hasApk = false
+                for (aIndex in 0 until assets.length()) {
+                    if (assets.optJSONObject(aIndex)?.optString("name") == "app-debug.apk") {
+                        hasApk = true
+                        break
+                    }
+                }
+                if (hasApk) {
+                    best = release
+                    bestVersion = version
+                }
+            }
+        }
+        val j = best ?: throw Exception("No published JARVIS APK release found.")
         val assets = j.optJSONArray("assets") ?: JSONArray()
         var url = ""
         var digest = ""
@@ -62,8 +87,8 @@ object Updater {
                 break
             }
         }
-        newVersion = n; apkUrl = url; apkSha256 = digest; notes = j.optString("name", "")
-        return url.isNotEmpty() && digest.matches(Regex("[0-9a-f]{64}")) && n > current(ctx)
+        newVersion = bestVersion; apkUrl = url; apkSha256 = digest; notes = j.optString("name", "")
+        return url.isNotEmpty() && digest.matches(Regex("[0-9a-f]{64}")) && bestVersion > current(ctx)
     }
 
     /** Downloads the APK and hands it to Android's installer (Android always asks you to tap Install once). */
