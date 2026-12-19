@@ -169,9 +169,14 @@ class MainActivity : Activity() {
         super.onCreate(b); Brain.init(this); applyRemoteUi(); Brain.unmuteBeeps()
         UpdateCheckWorker.schedule(this)
         window.statusBarColor = BG; window.navigationBarColor = BG
+        val auth = getSharedPreferences("jarvis_auth", Context.MODE_PRIVATE)
+        if (auth.getString("token", "").isNullOrBlank()) {
+            startActivity(Intent(this, AuthActivity::class.java))
+            finish()
+            return
+        }
         if (Brain.key().isEmpty()) onboarding() else {
             shell()
-            // Android 13+ blocks update notifications until the user grants this permission.
             if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
                 !Brain.p().getBoolean("update_notification_permission_asked", false)) {
