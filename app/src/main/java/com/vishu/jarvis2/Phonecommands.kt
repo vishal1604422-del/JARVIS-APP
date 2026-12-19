@@ -77,7 +77,7 @@ object PhoneCommands {
         // JARVIS intentionally has no payment/transfer execution feature.
         // Keep this separate from ordinary phone commands so unrelated actions remain available.
         val paymentIntent = Regex(
-            "(\\\\b(pay|payment|pay now|checkout|purchase|buy now|send money|transfer money|upi payment)\\\\b|पेमेंट|भुगतान|पैसे भेज|रुपये भेज|ट्रांसफर करो)",
+            "(\\b(pay|payment|pay now|checkout|purchase|buy now|send money|transfer money|upi payment)\\b|पेमेंट|भुगतान|पैसे भेज|रुपये भेज|ट्रांसफर करो)",
             RegexOption.IGNORE_CASE
         )
         if (paymentIntent.containsMatchIn(t)) {
