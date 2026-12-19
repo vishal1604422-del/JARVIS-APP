@@ -25,6 +25,8 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.text.SpannableStringBuilder
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -43,6 +45,8 @@ import java.util.Locale
 
 class MainActivity : Activity() {
     private val screenShareRequest = 9201
+    private val backupExportRequest = 9301
+    private val backupImportRequest = 9302
     private var BG = 0xFF000000.toInt(); private var CY = 0xFF5EE7FF.toInt(); private var VI = 0xFFB07CFF.toInt()
     private val DIM = 0xFF7D879C.toInt(); private val LINE = 0xFF16233A.toInt(); private val CARD = 0xFF05080F.toInt()
     private var tab = 0
@@ -142,6 +146,10 @@ class MainActivity : Activity() {
                 Tools.toast("Live screen sharing started. JARVIS can now view frames during tasks.")
             } else Tools.toast("Screen sharing was not started.")
             if (content != null) show(tab)
+        } else if (req == backupExportRequest && res == RESULT_OK && data?.data != null) {
+            exportBackup(data.data!!)
+        } else if (req == backupImportRequest && res == RESULT_OK && data?.data != null) {
+            importBackup(data.data!!)
         } else if (req == 77 && res == RESULT_OK && data?.data != null) {
             try {
                 val o = BitmapFactory.Options().apply { inSampleSize = 2 }
@@ -317,11 +325,112 @@ class MainActivity : Activity() {
         if (content != null) show(tab)
     }
     
+    private fun showChatDrawer() {
+        val items = arrayOf("New chat", "Home", "Automations", "Activity", "Settings")
+        AlertDialog.Builder(this).setTitle("JARVIS").setItems(items) { _, which ->
+            when (which) {
+                0 -> { Brain.p().edit().remove("act").apply(); Brain.lastA = ""; Brain.pending = ""; show(1) }
+                1 -> show(0)
+                2 -> show(2)
+                3 -> show(3)
+                else -> show(4)
+            }
+        }.show()
+    }
+
+    private fun showChatOptions(anchor: View) {
+        val items = arrayOf("New chat", "Google Drive backup", "Restore backup", "Settings")
+        AlertDialog.Builder(this).setTitle("More options").setItems(items) { _, which ->
+            when (which) {
+                0 -> { Brain.p().edit().remove("act").apply(); Brain.lastA = ""; Brain.pending = ""; show(1) }
+                1 -> createBackup()
+                2 -> chooseBackup()
+                else -> show(4)
+            }
+        }.show()
+    }
+
+    // Google Drive appears in Android's file picker when installed and signed in.
+    private fun createBackup() {
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "JARVIS-backup.json")
+        }
+        startActivityForResult(i, backupExportRequest)
+    }
+
+    private fun chooseBackup() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+        }
+        startActivityForResult(i, backupImportRequest)
+    }
+
+    private fun exportBackup(uri: Uri) {
+        try {
+            val data = JSONObject()
+            for ((key, value) in Brain.p().all) {
+                if (key == "key" || key.contains("token", true) || key.contains("secret", true)) continue
+                when (value) {
+                    is String -> data.put(key, value)
+                    is Boolean -> data.put(key, value)
+                    is Int -> data.put(key, value)
+                    is Long -> data.put(key, value)
+                    is Float -> data.put(key, value.toDouble())
+                }
+            }
+            data.put("_format", "jarvis-backup-v1")
+            contentResolver.openOutputStream(uri)?.use { it.write(data.toString(2).toByteArray(Charsets.UTF_8)) }
+                ?: throw IllegalStateException("Could not open backup file")
+            Tools.toast("Backup saved. API key was not included for safety.")
+        } catch (e: Exception) { Tools.toast("Backup failed: " + (e.message ?: "unknown error")) }
+    }
+
+    private fun importBackup(uri: Uri) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("Could not read backup file")
+            val data = JSONObject(raw)
+            if (data.optString("_format") != "jarvis-backup-v1") throw IllegalArgumentException("Not a JARVIS backup")
+            val edit = Brain.p().edit()
+            val keys = data.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key.startsWith("_") || key == "key" || key.contains("token", true) || key.contains("secret", true)) continue
+                when (val value = data.get(key)) {
+                    is String -> edit.putString(key, value)
+                    is Boolean -> edit.putBoolean(key, value)
+                    is Int -> edit.putInt(key, value)
+                    is Long -> edit.putLong(key, value)
+                    is Double -> edit.putFloat(key, value.toFloat())
+                }
+            }
+            edit.apply()
+            Tools.toast("Backup restored. Existing API key was kept unchanged.")
+            show(tab)
+        } catch (e: Exception) { Tools.toast("Restore failed: " + (e.message ?: "unknown error")) }
+    }
+
 // ---------- HOME: orb + chat ----------
-    private fun bubble(text: String, mine: Boolean): View = tv(text, 14f, if (mine) CY else Color.WHITE).apply {
-        background = shape(if (mine) 0xFF06161C.toInt() else CARD, if (mine) CY else LINE, 18)
-        setPadding(dp(14), dp(9), dp(14), dp(9))
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = if (mine) Gravity.END else Gravity.START; setMargins(if (mine) dp(48) else 0, dp(4), if (mine) 0 else dp(48), dp(4)) }
+    private fun bubble(text: String, mine: Boolean): View {
+        val clean = text.trimEnd()
+        val view = tv(clean, if (mine) 15f else 16f, Color.WHITE).apply {
+            setTextColor(Color.WHITE); setLineSpacing(dp(5).toFloat(), 1.0f)
+            setPadding(if (mine) dp(14) else dp(2), dp(10), if (mine) dp(14) else dp(2), dp(10))
+            if (mine) background = shape(0xFF242424.toInt(), 0xFF242424.toInt(), 20) else background = null
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                gravity = if (mine) Gravity.END else Gravity.START
+                setMargins(if (mine) dp(44) else dp(2), dp(7), if (mine) dp(2) else dp(12), dp(7))
+            }
+        }
+        if (!mine && clean.isNotEmpty()) {
+            val end = clean.indexOf('\n').let { if (it < 0) clean.length else it }
+            val styled = SpannableStringBuilder(clean)
+            if (end > 0) styled.setSpan(StyleSpan(Typeface.BOLD), 0, end, 0)
+            view.text = styled
+            view.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        return view
     }
     private fun fillChat() {
         val box = hChat ?: return
@@ -394,16 +503,20 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(10))
         }
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val menu = tv("J A R V I S  ▾", 15f, Color.WHITE).apply {
-            letterSpacing = 0.18f
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("JARVIS")
-                    .setItems(arrayOf("New chat", "Automations", "Activity", "Settings")) { _, which ->
-                        when (which) { 0 -> show(1); 1 -> show(2); 2 -> show(3); else -> show(4) }
-                    }.show()
-            }
+        val menu = tv("☰", 25f, Color.WHITE).apply {
+            gravity = Gravity.CENTER; setPadding(dp(8), dp(4), dp(14), dp(4))
+            setOnClickListener { showChatDrawer() }
         }
-        head.addView(menu, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(menu, LinearLayout.LayoutParams(dp(48), dp(52)))
+        val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        titleBox.addView(tv("JARVIS", 16f, Color.WHITE).apply { typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) })
+        titleBox.addView(tv("AI assistant", 11f, 0xFF929292.toInt()))
+        head.addView(titleBox, LinearLayout.LayoutParams(0, -2, 1f))
+        val overflow = tv("⋮", 25f, Color.WHITE).apply {
+            gravity = Gravity.CENTER; setPadding(dp(12), dp(4), dp(8), dp(4))
+            setOnClickListener { showChatOptions(this) }
+        }
+        head.addView(overflow, LinearLayout.LayoutParams(dp(42), dp(48)))
         val live = tv(if (Brain.on) "● STOP" else "● LIVE", 12f, CY).apply {
             gravity = Gravity.CENTER
             setPadding(dp(13), dp(9), dp(13), dp(9))
