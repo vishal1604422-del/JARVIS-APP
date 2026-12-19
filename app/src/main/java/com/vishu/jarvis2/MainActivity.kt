@@ -169,12 +169,6 @@ class MainActivity : Activity() {
         super.onCreate(b); Brain.init(this); applyRemoteUi(); Brain.unmuteBeeps()
         UpdateCheckWorker.schedule(this)
         window.statusBarColor = BG; window.navigationBarColor = BG
-        val auth = getSharedPreferences("jarvis_auth", Context.MODE_PRIVATE)
-        if (auth.getString("token", "").isNullOrBlank()) {
-            startActivity(Intent(this, AuthActivity::class.java))
-            finish()
-            return
-        }
         if (Brain.key().isEmpty()) onboarding() else {
             shell()
             if (Build.VERSION.SDK_INT >= 33 &&
