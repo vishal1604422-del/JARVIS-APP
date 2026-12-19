@@ -43,7 +43,7 @@ import java.util.Locale
 
 class MainActivity : Activity() {
     private val screenShareRequest = 9201
-    private val BG = 0xFF000000.toInt(); private val CY = 0xFF5EE7FF.toInt(); private val VI = 0xFFB07CFF.toInt()
+    private var BG = 0xFF000000.toInt(); private var CY = 0xFF5EE7FF.toInt(); private var VI = 0xFFB07CFF.toInt()
     private val DIM = 0xFF7D879C.toInt(); private val LINE = 0xFF16233A.toInt(); private val CARD = 0xFF05080F.toInt()
     private var tab = 0
     private var content: FrameLayout? = null
@@ -158,7 +158,7 @@ class MainActivity : Activity() {
 
     // ---------- lifecycle ----------
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); Brain.init(this); Brain.unmuteBeeps()
+        super.onCreate(b); Brain.init(this); applyRemoteUi(); Brain.unmuteBeeps()
         UpdateCheckWorker.schedule(this)
         window.statusBarColor = BG; window.navigationBarColor = BG
         if (Brain.key().isEmpty()) onboarding() else shell()
@@ -177,13 +177,29 @@ class MainActivity : Activity() {
         super.onPause(); Brain.listeners.remove(ui)
     }
 
+    private fun applyRemoteUi() {
+        val p = Brain.p()
+        fun color(key: String, fallback: Int): Int = try { Color.parseColor(p.getString(key, "") ?: "") } catch (_: Exception) { fallback }
+        CY = color("ui_accent", 0xFF5EE7FF.toInt())
+        VI = color("ui_secondary", 0xFFB07CFF.toInt())
+    }
+
     private fun checkUpdates() {
         val p = Brain.p()
         if (System.currentTimeMillis() - p.getLong("upd_at", 0) < 90 * 1000) return
         p.edit().putLong("upd_at", System.currentTimeMillis()).apply()
         Thread {
-            try { Updater.remote(this) } catch (e: Exception) {}
-            try { if (Updater.check(this)) runOnUiThread { if (tab == 0 || tab == 3) show(tab) } } catch (e: Exception) {}
+            var remoteChanged = false
+            try { Updater.remote(this); remoteChanged = true } catch (e: Exception) {}
+            try {
+                val updateAvailable = Updater.check(this)
+                if (remoteChanged || updateAvailable) runOnUiThread {
+                    applyRemoteUi()
+                    if (tab == 0 || tab == 3) show(tab)
+                }
+            } catch (e: Exception) {
+                if (remoteChanged) runOnUiThread { applyRemoteUi(); if (tab == 0 || tab == 3) show(tab) }
+            }
         }.start()
     }
     private fun doUpdate() {
@@ -342,7 +358,7 @@ class MainActivity : Activity() {
     private fun home(): View {
         val c = page().apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(18), dp(10), dp(18), dp(8)) }
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(tv("J A R V I S", 14f, CY).apply { letterSpacing = 0.3f }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(tv(Brain.p().getString("ui_brand", "J A R V I S") ?: "J A R V I S", 14f, CY).apply { letterSpacing = 0.3f }, LinearLayout.LayoutParams(0, -2, 1f))
         val h = tv(hudText(), 12f, DIM); hud = h; head.addView(h)
         c.addView(head)
         if (Updater.newVersion > Updater.current(this)) c.addView(pill("Update available · tap to install", true) { doUpdate() })
@@ -364,11 +380,15 @@ class MainActivity : Activity() {
             }
         }
         c.addView(dash, LinearLayout.LayoutParams(-1, dp(360)))
-        val hs = tv("Standby", 22f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); gravity = Gravity.CENTER }
+        val hs = tv(Brain.p().getString("ui_home_title", "STANDBY") ?: "STANDBY", 22f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); gravity = Gravity.CENTER }
         hState = hs; c.addView(hs)
-        val sub = tv("", 11f, DIM).apply { gravity = Gravity.CENTER }; hSub = sub; c.addView(sub)
+        val sub = tv(Brain.p().getString("ui_home_subtitle", "Tap LIVE and just talk") ?: "Tap LIVE and just talk", 11f, DIM).apply { gravity = Gravity.CENTER }; hSub = sub; c.addView(sub)
         val chips = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        for (n in listOf("torch", "battery", "time")) chips.addView(pill(n.replaceFirstChar { it.uppercase() }) { Brain.submit(n) })
+        val actions = try { JSONArray(Brain.p().getString("ui_quick_actions", "[\"torch\",\"battery\",\"time\"]")) } catch (_: Exception) { JSONArray(listOf("torch", "battery", "time")) }
+        for (i in 0 until actions.length()) {
+            val command = actions.optString(i).trim()
+            if (command.isNotEmpty()) chips.addView(pill(command.replaceFirstChar { it.uppercase() }) { Brain.submit(command) })
+        }
         c.addView(chips, lp(-1, -2, 0, 4, 0, 0))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         hChat = box; val sc = scroll(box) as ScrollView; hScroll = sc
