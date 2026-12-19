@@ -222,7 +222,7 @@ class MainActivity : Activity() {
                 val updateAvailable = Updater.check(this)
                 if (remoteChanged || updateAvailable) runOnUiThread {
                     applyRemoteUi()
-                    if (tab == 0 || tab == 4) show(tab)
+                    if (tab == 0 || tab == 1 || tab == 4) show(tab)
                 }
             } catch (e: Exception) {
                 if (remoteChanged) runOnUiThread { applyRemoteUi(); if (tab == 0 || tab == 4) show(tab) }
@@ -526,6 +526,9 @@ class MainActivity : Activity() {
         liveB = live
         head.addView(live)
         root.addView(head, lp(-1, dp(48)))
+        if (Updater.newVersion > Updater.current(this)) {
+            root.addView(pill("Update available · tap to install", true) { doUpdate() }, lp(-1, -2, 0, 4, 0, 6))
+        }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
         hChat = box
         val sc = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.BLACK); addView(box) }
