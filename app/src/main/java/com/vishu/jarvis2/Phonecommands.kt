@@ -562,11 +562,17 @@ object PhoneCommands {
     // ---------------------------------------------------------------- web, youtube
 
     private fun web(ctx: Context, t: String): String? {
-        if (has(t, "youtube", "यूट्यूब")) {
+        // Normalize common Hindi/English speech-recognition variants before generic web search.
+        val ytText = t.replace("you tube", "youtube").replace("you-tube", "youtube")
+        if (has(ytText, "youtube", "यूट्यूब", "yt", "वाई ट्यूब")) {
             val q = strip(
-                t,
-                setOf("youtube", "यूट्यूब", "pe", "par", "पर", "पे", "on", "search", "play", "chalao", "चलाओ", "kholo",
-                    "खोलो", "dikhao", "दिखाओ", "karo", "करो", "ka", "ki", "ke", "open", "me", "mein", "में")
+                ytText,
+                setOf("youtube", "यूट्यूब", "you", "tube", "yt", "वाई", "ट्यूब",
+                    "pe", "par", "पर", "पे", "on", "search", "सर्च", "dhundo", "ढूंढो", "ढूँढो",
+                    "play", "chalao", "chala do", "चलाओ", "चला दो", "kholo", "khol", "khol do",
+                    "खोलो", "खोल", "खोल दो", "dikhao", "dikha do", "दिखाओ", "दिखा दो",
+                    "karo", "करो", "ka", "ki", "ke", "ko", "को", "open", "me", "mein", "में",
+                    "channel", "चैनल", "video", "वीडियो")
             )
             if (q.isEmpty()) return openByNameText(ctx, "youtube")
             val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q)))
