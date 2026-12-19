@@ -65,11 +65,12 @@ class ScreenShareService : Service() {
             handler = Handler(thread!!.looper)
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
             reader!!.setOnImageAvailableListener({ r -> capture(r.acquireLatestImage()) }, handler)
-            display = projection!!.createVirtualDisplay("JARVIS-screen-share", w, h, metrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, handler)
+            // Android 14+ requires the callback to be registered before creating the virtual display.
             projection!!.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { stopCapture(); stopSelf() }
             }, handler)
+            display = projection!!.createVirtualDisplay("JARVIS-screen-share", w, h, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, handler)
             active = true
         } catch (e: Exception) { stopCapture(); stopSelf() }
         return START_NOT_STICKY
