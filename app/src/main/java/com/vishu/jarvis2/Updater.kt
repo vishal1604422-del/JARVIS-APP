@@ -89,7 +89,6 @@ object Updater {
             val archive = ctx.packageManager.getPackageArchiveInfo(f.absolutePath, signingFlag)
                 ?: throw Exception("Downloaded file is not a valid Android APK.")
             if (archive.packageName != ctx.packageName) throw Exception("This update belongs to a different app package.")
-            val signingFlag = if (android.os.Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
             val installedInfo = ctx.packageManager.getPackageInfo(ctx.packageName, signingFlag)
             val installedSigners = signerSet(installedInfo)
             val downloadedSigners = signerSet(archive)
