@@ -18,6 +18,8 @@ import android.media.ToneGenerator
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
@@ -53,6 +55,15 @@ class MainActivity : Activity() {
     private val navs = ArrayList<TextView>()
     private var pendingLive = false
     private var chatRenderKey = ""
+    private val remoteRefreshHandler = Handler(Looper.getMainLooper())
+    private val remoteRefreshTask = object : Runnable {
+        override fun run() {
+            if (content != null) {
+                checkUpdates()
+                remoteRefreshHandler.postDelayed(this, 90 * 1000L)
+            }
+        }
+    }
 
     private val ui: (String) -> Unit = { s ->
         hState?.text = if (s == "Standby" && Brain.on) "Listening" else s
@@ -154,9 +165,17 @@ class MainActivity : Activity() {
     }
     override fun onResume() {
         super.onResume(); Brain.listeners.remove(ui); Brain.listeners.add(ui)
-        if (content != null) { show(tab); checkUpdates() }
+        if (content != null) {
+            show(tab)
+            checkUpdates()
+            remoteRefreshHandler.removeCallbacks(remoteRefreshTask)
+            remoteRefreshHandler.postDelayed(remoteRefreshTask, 90 * 1000L)
+        }
     }
-    override fun onPause() { super.onPause(); Brain.listeners.remove(ui) }
+    override fun onPause() {
+        remoteRefreshHandler.removeCallbacks(remoteRefreshTask)
+        super.onPause(); Brain.listeners.remove(ui)
+    }
 
     private fun checkUpdates() {
         val p = Brain.p()
