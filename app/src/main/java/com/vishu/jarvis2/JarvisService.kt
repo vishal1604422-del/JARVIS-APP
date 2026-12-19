@@ -12,10 +12,27 @@ import android.view.accessibility.AccessibilityNodeInfo
 class JarvisService : AccessibilityService() {
     companion object { var i: JarvisService? = null }
     private val blocked = listOf("bank", "upi", "paytm", "phonepe", "gpay", "paisa", "wallet", "password", "authenticator")
+    @Volatile private var lastUiEventAt: Long = 0L
+    @Volatile private var lastUiPackage: String = ""
 
     override fun onServiceConnected() { i = this }
     override fun onUnbind(intent: android.content.Intent?): Boolean { i = null; return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (e == null) return
+        val pkg = e.packageName?.toString()?.lowercase() ?: return
+        // Keep only transient event metadata; never persist screen contents.
+        if (blocked.any { pkg.contains(it) }) {
+            lastUiPackage = ""
+            lastUiEventAt = System.currentTimeMillis()
+            return
+        }
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            lastUiPackage = pkg
+            lastUiEventAt = System.currentTimeMillis()
+        }
+    }
     override fun onInterrupt() {}
 
     private fun safe(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -24,6 +41,31 @@ class JarvisService : AccessibilityService() {
     }
 
     fun isPrivateScreen(): Boolean = safe(rootInActiveWindow) == null
+
+    /** Returns the foreground app's user-facing name, without retaining screen contents. */
+    fun foregroundAppName(): String? {
+        val root = safe(rootInActiveWindow) ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        return try {
+            val app = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(app).toString()
+        } catch (_: Exception) { pkg }
+    }
+
+    /** Find visible, non-password text on the current screen without activating it. */
+    fun findOnScreen(label: String): Boolean {
+        if (label.isBlank()) return false
+        val root = safe(rootInActiveWindow) ?: return false
+        return try {
+            root.findAccessibilityNodeInfosByText(label).any { it.isVisibleToUser && !it.isPassword }
+        } catch (_: Exception) { false }
+    }
+
+    fun lastScreenChangeAgeSeconds(): Long? {
+        val at = lastUiEventAt
+        if (at == 0L) return null
+        return ((System.currentTimeMillis() - at) / 1000L).coerceAtLeast(0L)
+    }
 
     fun screenText(): String? {
         val root = safe(rootInActiveWindow) ?: return null

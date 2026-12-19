@@ -678,6 +678,30 @@ object PhoneCommands {
     // ---------------------------------------------------------------- screen control (Accessibility)
 
     private fun screenControl(ctx: Context, t: String): String? {
+        val svc = JarvisService.i
+        if (has(t, "screen par kya hai", "screen pe kya hai", "स्क्रीन पर क्या है", "स्क्रीन पे क्या है",
+                "read screen", "screen padho", "स्क्रीन पढ़ो", "what is on screen", "page samjhao", "पेज समझाओ")) {
+            val s = svc ?: return needAccessibility(ctx)
+            val appName = s.foregroundAppName() ?: return "अभी स्क्रीन की जानकारी उपलब्ध नहीं है"
+            val content = s.screenText()?.trim().orEmpty()
+            if (content.isBlank()) return "$appName खुला है, लेकिन पढ़ने योग्य टेक्स्ट नहीं मिला"
+            return "$appName पर दिख रहा है: " + content.take(1100)
+        }
+
+        if (has(t, "screen par dhundo", "screen pe dhundo", "स्क्रीन पर ढूंढो", "स्क्रीन पे ढूँढो",
+                "find on screen", "screen mein dhundo", "स्क्रीन में ढूंढो")) {
+            val s = svc ?: return needAccessibility(ctx)
+            val query = bodyOf(t, "screen par dhundo", "screen pe dhundo", "स्क्रीन पर ढूंढो",
+                "स्क्रीन पे ढूँढो", "find on screen", "screen mein dhundo", "स्क्रीन में ढूंढो")
+            if (query.isBlank()) return "स्क्रीन पर क्या ढूँढूँ?"
+            return if (s.findOnScreen(query)) "हाँ, '$query' स्क्रीन पर दिख रहा है" else "'$query' अभी स्क्रीन पर नहीं मिला"
+        }
+
+        if (has(t, "which app open", "kaunsa app khula", "कौन सा ऐप खुला", "कौनसा ऐप खुला", "current app")) {
+            val s = svc ?: return needAccessibility(ctx)
+            return s.foregroundAppName()?.let { "$it खुला है" } ?: "अभी ऐप की जानकारी उपलब्ध नहीं है"
+        }
+
         val g: String? = when {
             t == "back" || has(t, "peeche jao", "पीछे जाओ", "go back", "wapas jao", "वापस जाओ", "back jao", "back karo") -> "back"
             has(t, "home jao", "home screen", "होम स्क्रीन", "होम पर", "home par") -> "home"
