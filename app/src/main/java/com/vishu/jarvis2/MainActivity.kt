@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private fun tapBeep() { try { tapTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 65) } catch (_: Exception) {} }
     private val navs = ArrayList<TextView>()
     private var pendingLive = false
+    private var chatRenderKey = ""
 
     private val ui: (String) -> Unit = { s ->
         hState?.text = if (s == "Standby" && Brain.on) "Listening" else s
@@ -297,8 +298,19 @@ class MainActivity : Activity() {
     }
     private fun fillChat() {
         val box = hChat ?: return
-        box.removeAllViews()
         val a = Brain.arr("act")
+        // Skip rebuilding chat rows for state-only callbacks.
+        val from = maxOf(0, a.length() - 8)
+        val key = buildString {
+            append(Brain.pending).append('|').append(Brain.lastA).append('|').append(a.length())
+            for (i in from until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                append('|').append(o.optString("u")).append('\u0001').append(o.optString("a"))
+            }
+        }
+        if (key == chatRenderKey) return
+        chatRenderKey = key
+        box.removeAllViews()
         for (i in maxOf(0, a.length() - 8) until a.length()) {
             val o = a.getJSONObject(i); box.addView(bubble(o.optString("u"), true)); box.addView(bubble(o.optString("a"), false))
         }
