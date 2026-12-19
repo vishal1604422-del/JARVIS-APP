@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /** Self-update from GitHub Releases, plus a small remote.json that changes prompts and skills with no reinstall. */
 object Updater {
@@ -20,6 +21,7 @@ object Updater {
     @Volatile var newVersion = 0L
     @Volatile var apkUrl = ""
     @Volatile var notes = ""
+    @Volatile private var apkSha256 = ""
 
     private fun get(u: String): String {
         val c = URL(u).openConnection() as HttpURLConnection
@@ -51,9 +53,17 @@ object Updater {
         val tag = j.optString("tag_name", ""); val n = Regex("(\\d+)$").find(tag)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val assets = j.optJSONArray("assets") ?: JSONArray()
         var url = ""
-        for (i in 0 until assets.length()) { val a = assets.getJSONObject(i); if (a.optString("name").endsWith(".apk")) { url = a.optString("browser_download_url"); break } }
-        newVersion = n; apkUrl = url; notes = j.optString("name", "")
-        return url.isNotEmpty() && n > current(ctx)
+        var digest = ""
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            if (a.optString("name") == "app-debug.apk") {
+                url = a.optString("browser_download_url")
+                digest = a.optString("digest").removePrefix("sha256:").lowercase()
+                break
+            }
+        }
+        newVersion = n; apkUrl = url; apkSha256 = digest; notes = j.optString("name", "")
+        return url.isNotEmpty() && digest.matches(Regex("[0-9a-f]{64}")) && n > current(ctx)
     }
 
     /** Downloads the APK and hands it to Android's installer (Android always asks you to tap Install once). */
@@ -83,6 +93,10 @@ object Updater {
             conn.inputStream.use { input -> f.outputStream().use { output -> input.copyTo(output) } }
             if (!f.exists() || f.length() < 500_000L || (expected > 0 && f.length() != expected)) {
                 throw Exception("APK download incomplete (${f.length()} bytes). Please retry on a stable connection.")
+            }
+            val actualDigest = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+            if (apkSha256.isBlank() || !actualDigest.equals(apkSha256, true)) {
+                throw Exception("Downloaded APK checksum does not match the GitHub release. Download cancelled for safety.")
             }
             val signingFlag = if (android.os.Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
             @Suppress("DEPRECATION")
