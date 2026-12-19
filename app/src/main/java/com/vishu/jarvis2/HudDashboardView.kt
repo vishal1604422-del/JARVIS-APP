@@ -70,7 +70,7 @@ class HudDashboardView(context: Context) : View(context) {
         txt(c,"VOICE INTERFACE",198f,29f,9f,violet,true)
         txt(c,stateLabel,198f,47f,11f,Color.WHITE,true)
         txt(c,"TAP CORE TO CONTROL",198f,62f,7f,muted,false)
-        wave(c,198f,73f,140f,6f,violet,phase,stateLabel.contains("SPEAK"))
+        wave(c,198f,73f,140f,6f,violet,phase,Brain.speaking)
 
         panel(c,12f,96f,116f,194f,violet)
         txt(c,"CORE STATUS",21f,113f,7f,violet,true)
@@ -132,7 +132,7 @@ class HudDashboardView(context: Context) : View(context) {
 
         panel(c,12f,358f,228f,406f,pink)
         txt(c,"AUDIO RESPONSE",21f,374f,7f,pink,true)
-        wave(c,21f,390f,198f,10f,pink,phase*1.4f,stateLabel.contains("SPEAK"))
+        wave(c,21f,390f,198f,10f,pink,phase*1.4f,Brain.speaking)
         panel(c,240f,358f,348f,406f,violet)
         txt(c,"QUICK ACTION",249f,374f,7f,violet,true)
         txt(c,"MIC  •  CHAT  •  TOOLS",249f,390f,6f,Color.WHITE,false)
