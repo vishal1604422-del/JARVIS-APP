@@ -106,8 +106,19 @@ object Updater {
         val p = ctx.getSharedPreferences("j", 0)
         if (System.currentTimeMillis() - p.getLong("remote_at", 0) < 90 * 1000) return
         val j = JSONObject(get("https://raw.githubusercontent.com/$OWNER/$REPO/main/remote.json"))
-        p.edit().putString("remote_prompt", j.optString("prompt", "")).putString("remote_skills", (j.optJSONArray("skills") ?: JSONArray()).toString())
-            .putString("remote_notice", j.optString("notice", "")).putLong("remote_at", System.currentTimeMillis()).apply()
+        val ui = j.optJSONObject("ui") ?: JSONObject()
+        val editor = p.edit()
+            .putString("remote_prompt", j.optString("prompt", ""))
+            .putString("remote_skills", (j.optJSONArray("skills") ?: JSONArray()).toString())
+            .putString("remote_notice", j.optString("notice", ""))
+            .putString("ui_brand", ui.optString("brand", "J A R V I S"))
+            .putString("ui_home_title", ui.optString("homeTitle", "STANDBY"))
+            .putString("ui_home_subtitle", ui.optString("homeSubtitle", "Tap LIVE and just talk"))
+            .putString("ui_accent", ui.optString("accent", "#5EE7FF"))
+            .putString("ui_secondary", ui.optString("secondary", "#B07CFF"))
+            .putString("ui_quick_actions", (ui.optJSONArray("quickActions") ?: JSONArray(listOf("torch", "battery", "time"))).toString())
+            .putLong("remote_at", System.currentTimeMillis())
+        editor.apply()
     }
 }
 
