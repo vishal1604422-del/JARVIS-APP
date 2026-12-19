@@ -164,7 +164,17 @@ class MainActivity : Activity() {
         if (Brain.key().isEmpty()) onboarding() else shell()
     }
     override fun onResume() {
-        super.onResume(); Brain.listeners.remove(ui); Brain.listeners.add(ui)
+        super.onResume()
+        val updatePrefs = getSharedPreferences("jarvis_update", Context.MODE_PRIVATE)
+        if (updatePrefs.getBoolean("resume_after_install_permission", false)) {
+            updatePrefs.edit().remove("resume_after_install_permission").apply()
+            if (packageManager.canRequestPackageInstalls()) {
+                Handler(Looper.getMainLooper()).post { doUpdate() }
+            } else {
+                Tools.toast("Install permission was not enabled. JARVIS update is waiting.")
+            }
+        }
+        Brain.listeners.remove(ui); Brain.listeners.add(ui)
         if (content != null) {
             show(tab)
             checkUpdates()
