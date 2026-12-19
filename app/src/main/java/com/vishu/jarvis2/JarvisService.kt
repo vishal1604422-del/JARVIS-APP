@@ -170,6 +170,21 @@ class JarvisService : AccessibilityService() {
         else -> false
     }
 
+    /** Tap a point selected from the live screenshot. Coordinates are normalized to 0..1000. */
+    fun tapNormalized(x: Int, y: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 24 || x !in 0..1000 || y !in 0..1000) return false
+        if (safe(rootInActiveWindow) == null) return false
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        val h = resources.displayMetrics.heightPixels.toFloat()
+        val px = w * x / 1000f
+        val py = h * y / 1000f
+        val path = Path().apply { moveTo(px, py); lineTo(px, py) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 90L))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
     // Screen swipe
     fun swipe(direction: String): Boolean {
         if (Build.VERSION.SDK_INT < 24) return false
