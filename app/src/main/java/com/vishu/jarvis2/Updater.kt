@@ -44,22 +44,60 @@ object Updater {
 
     /** Downloads the APK and hands it to Android's installer (Android always asks you to tap Install once). */
     fun install(ctx: Context, progress: (String) -> Unit) {
-        if (apkUrl.isEmpty()) { progress("No update found."); return }
+        val url = apkUrl
+        if (url.isBlank()) { progress("Update link missing. Check for updates again."); return }
         if (!ctx.packageManager.canRequestPackageInstalls()) {
             progress("Allow installing apps from JARVIS, then tap Update again.")
-            Tools.launch(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName))); return
+            Tools.launch(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)))
+            return
         }
         val f = File(ctx.cacheDir, "update.apk")
-        progress("Downloading…")
-        val c = URL(apkUrl).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000; c.readTimeout = 60000; c.instanceFollowRedirects = true
-        c.inputStream.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
-        val pi = ctx.packageManager.packageInstaller
-        val id = pi.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
-        pi.openSession(id).use { s ->
-            f.inputStream().use { i -> s.openWrite("jarvis", 0, f.length()).use { o -> i.copyTo(o); s.fsync(o) } }
-            val pend = PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java).setAction("jarvis.INSTALL"), PendingIntent.FLAG_MUTABLE)
-            progress("Installing…"); s.commit(pend.intentSender)
+        var conn: HttpURLConnection? = null
+        try {
+            progress("Downloading update…")
+            conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 20000
+            conn.readTimeout = 90000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "JARVIS-Android-Updater")
+            conn.connect()
+            val code = conn.responseCode
+            if (code !in 200..299) throw Exception("Download server returned HTTP $code")
+            val expected = conn.contentLengthLong
+            conn.inputStream.use { input -> f.outputStream().use { output -> input.copyTo(output) } }
+            if (!f.exists() || f.length() < 500_000L || (expected > 0 && f.length() != expected)) {
+                throw Exception("APK download incomplete (${f.length()} bytes). Please retry on a stable connection.")
+            }
+            @Suppress("DEPRECATION")
+            val archive = ctx.packageManager.getPackageArchiveInfo(f.absolutePath, 0)
+                ?: throw Exception("Downloaded file is not a valid Android APK.")
+            if (archive.packageName != ctx.packageName) throw Exception("This update belongs to a different app package.")
+            val downloadedCode = if (android.os.Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
+            if (downloadedCode <= current(ctx)) {
+                throw Exception("Downloaded build $downloadedCode is not newer than installed build ${current(ctx)}.")
+            }
+            progress("Download verified. Opening Android installer…")
+            val installer = ctx.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            params.setAppPackageName(ctx.packageName)
+            val id = installer.createSession(params)
+            installer.openSession(id).use { session ->
+                f.inputStream().use { input ->
+                    session.openWrite("jarvis-update.apk", 0, f.length()).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
+                }
+                val intent = Intent(ctx, InstallReceiver::class.java).setAction("jarvis.INSTALL.$id")
+                val pending = PendingIntent.getBroadcast(ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                progress("Android installer is starting. Approve the Install prompt.")
+                session.commit(pending.intentSender)
+            }
+        } catch (e: Exception) {
+            f.delete()
+            progress("Update failed: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            conn?.disconnect()
         }
     }
 
@@ -75,10 +113,24 @@ object Updater {
 
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
-        if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            @Suppress("DEPRECATION") val x = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-            if (x != null) c.startActivity(x.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val installIntent = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (installIntent != null) Tools.launch(installIntent)
+            }
+            PackageInstaller.STATUS_SUCCESS -> Tools.toast("JARVIS update installed. Reopen the app.")
+            else -> {
+                val detail = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                val message = when {
+                    detail.contains("UPDATE_INCOMPATIBLE", true) || detail.contains("signatures", true) ->
+                        "Update blocked: this APK was signed with a different key. A one-time reinstall with a stable signing key is required."
+                    detail.isNotBlank() -> "Android could not install the update: $detail"
+                    else -> "Android could not install the update (code $status)."
+                }
+                Tools.toast(message)
+            }
         }
     }
 }
