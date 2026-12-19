@@ -21,17 +21,24 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Prepare persistent signing key
+      - name: Validate persistent signing secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/jarvis-signing.jks
-            test -s app/jarvis-signing.jks
-            echo "Persistent Android signing keystore loaded."
-          else
-            echo "::warning::Persistent signing secrets are not configured; this build will use the temporary debug key and will not be suitable for seamless updates."
-          fi
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Required persistent signing secret is missing: $name. Refusing to publish an APK that may not update existing installs."
+              exit 1
+            fi
+          done
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/jarvis-signing.jks
+          test -s app/jarvis-signing.jks
+          keytool -list -keystore app/jarvis-signing.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "Persistent signing key validated."
 
       - name: Build
         env:
