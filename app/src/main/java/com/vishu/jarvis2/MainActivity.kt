@@ -195,10 +195,10 @@ class MainActivity : Activity() {
                 val updateAvailable = Updater.check(this)
                 if (remoteChanged || updateAvailable) runOnUiThread {
                     applyRemoteUi()
-                    if (tab == 0 || tab == 3) show(tab)
+                    if (tab == 0 || tab == 4) show(tab)
                 }
             } catch (e: Exception) {
-                if (remoteChanged) runOnUiThread { applyRemoteUi(); if (tab == 0 || tab == 3) show(tab) }
+                if (remoteChanged) runOnUiThread { applyRemoteUi(); if (tab == 0 || tab == 4) show(tab) }
             }
         }.start()
     }
@@ -265,16 +265,13 @@ class MainActivity : Activity() {
 
     // ---------- shell: content + bottom bar with LIVE button ----------
     private fun shell() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(0, dp(26), 0, 0) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(0, 0, 0, 0) }
         val fl = FrameLayout(this); content = fl
         root.addView(fl, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(5), dp(8), dp(8))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0x801B263B.toInt(), 0x700A1020.toInt())).apply {
-                cornerRadius = dp(24).toFloat()
-                // No outline: keep the navigation icons visually clean.
-            }
+            background = GradientDrawable().apply { setColor(Color.BLACK) }
             elevation = dp(12).toFloat()
         }
         navs.clear()
@@ -282,7 +279,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13))
             setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); tapBeep(); show(i) }
         }
-        val labels = listOf("⌂", "✧", "◷", "⚙")
+        val labels = listOf("⌂", "▤", "✧", "◷", "⚙")
         for (i in labels.indices) {
             val v = item(labels[i], i); navs.add(v)
             nav.addView(v, LinearLayout.LayoutParams(0, -2, 1f))
@@ -297,7 +294,7 @@ class MainActivity : Activity() {
             }
         }
         root.addView(nav); setContentView(root)
-        if (!Brain.flag("setup", false)) { Brain.p().edit().putBoolean("setup", true).apply(); show(3) } else show(0)
+        if (!Brain.flag("setup", false)) { Brain.p().edit().putBoolean("setup", true).apply(); show(4) } else show(0)
         checkUpdates()
     }
 
@@ -305,7 +302,7 @@ class MainActivity : Activity() {
         tab = i; hState = null; hSub = null; hud = null; hChat = null; hScroll = null; orbV = null; hudView = null
         for (k in navs.indices) navs[k].setTextColor(if (k == i) CY else DIM)
         content?.removeAllViews()
-        val v = when (i) { 0 -> home(); 1 -> autos(); 2 -> activityTab(); else -> settings() }
+        val v = when (i) { 0 -> home(); 1 -> chat(); 2 -> autos(); 3 -> activityTab(); else -> settings() }
         v.alpha = 0f; content?.addView(v); v.animate().alpha(1f).setDuration(180).start()
         ui(Brain.state)
     }
@@ -356,7 +353,7 @@ class MainActivity : Activity() {
     }
 
     private fun home(): View {
-        val c = page().apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(18), dp(10), dp(18), dp(8)) }
+        val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(14), dp(4), dp(14), dp(6)); setBackgroundColor(Color.BLACK) }
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(tv(Brain.p().getString("ui_brand", "J A R V I S") ?: "J A R V I S", 14f, CY).apply { letterSpacing = 0.3f }, LinearLayout.LayoutParams(0, -2, 1f))
         val h = tv(hudText(), 12f, DIM); hud = h; head.addView(h)
@@ -375,11 +372,11 @@ class MainActivity : Activity() {
                 "core" -> { if (Brain.speaking) Brain.interrupt() else toggleLive() }
                 "voice" -> toggleLive()
                 "device" -> Brain.submit("battery")
-                "quick" -> show(1)
+                "quick" -> show(2)
                 else -> Brain.submit("time")
             }
         }
-        c.addView(dash, LinearLayout.LayoutParams(-1, dp(360)))
+        c.addView(dash, LinearLayout.LayoutParams(-1, 0, 1f))
         val hs = tv(Brain.p().getString("ui_home_title", "STANDBY") ?: "STANDBY", 22f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); gravity = Gravity.CENTER }
         hState = hs; c.addView(hs)
         val sub = tv(Brain.p().getString("ui_home_subtitle", "Tap LIVE and just talk") ?: "Tap LIVE and just talk", 11f, DIM).apply { gravity = Gravity.CENTER }; hSub = sub; c.addView(sub)
@@ -390,15 +387,36 @@ class MainActivity : Activity() {
             if (command.isNotEmpty()) chips.addView(pill(command.replaceFirstChar { it.uppercase() }) { Brain.submit(command) })
         }
         c.addView(chips, lp(-1, -2, 0, 4, 0, 0))
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        hChat = box; val sc = scroll(box) as ScrollView; hScroll = sc
-        c.addView(sc, LinearLayout.LayoutParams(-1, 0, 1.15f))
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val et = field("Type to JARVIS…").apply { isSingleLine = true; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        row.addView(et)
-        row.addView(pill("Send", true) { val t = et.text.toString().trim(); if (t.isNotEmpty()) { et.setText(""); Brain.submit(t) } })
-        c.addView(row, lp(-1, -2, 0, 4, 0, 0))
         return c
+    }
+
+    // Separate full-screen black chat workspace. No HUD/photo remains behind it.
+    private fun chat(): View {
+        chatRenderKey = ""
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            setPadding(dp(16), dp(12), dp(16), dp(10))
+        }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(tv("J A R V I S", 14f, CY).apply { letterSpacing = 0.24f }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(tv("CHAT", 10f, DIM))
+        root.addView(head, lp(-1, dp(42)))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+        hChat = box
+        val sc = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.BLACK); addView(box) }
+        hScroll = sc
+        root.addView(sc, LinearLayout.LayoutParams(-1, 0, 1f))
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
+        val et = field("Message JARVIS…").apply { isSingleLine = true; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        row.addView(et)
+        row.addView(pill("Send", true) {
+            val t = et.text.toString().trim()
+            if (t.isNotEmpty()) { et.setText(""); Brain.submit(t) }
+        })
+        root.addView(row)
+        fillChat()
+        return root
     }
 
     // ---------- AUTOMATIONS ----------
@@ -419,13 +437,13 @@ class MainActivity : Activity() {
         val rs = Brain.routines()
         for (i in 0 until rs.length()) {
             val o = rs.getJSONObject(i); entry(r, o.optString("name"), o.optString("steps"))
-            r.addView(pill("Delete") { val n = JSONArray(); for (j in 0 until rs.length()) if (j != i) n.put(rs.get(j)); Brain.saveRoutines(n); show(1) })
+            r.addView(pill("Delete") { val n = JSONArray(); for (j in 0 until rs.length()) if (j != i) n.put(rs.get(j)); Brain.saveRoutines(n); show(2) })
         }
         val fn = field("Routine name (e.g. good night)"); val fs = field("Steps, separated by ;  (e.g. alarm 6:30 am; battery)")
         r.addView(fn); r.addView(fs)
         r.addView(pill("Add routine", true) {
             val a = fn.text.toString().trim(); val b = fs.text.toString().trim()
-            if (a.isNotEmpty() && b.isNotEmpty()) { rs.put(JSONObject().put("name", a).put("steps", b)); Brain.saveRoutines(rs); show(1) }
+            if (a.isNotEmpty() && b.isNotEmpty()) { rs.put(JSONObject().put("name", a).put("steps", b)); Brain.saveRoutines(rs); show(2) }
         })
         val g = section(c, "Any app", "Agent", "JARVIS opens the app, looks at the screen and taps and types step by step. Needs Phone control.")
         entry(g, "Messages", "\"Instagram pe Rahul ko hi bhejo\" · \"Telegram me Mom ko good night likho\"")
@@ -463,7 +481,7 @@ class MainActivity : Activity() {
         val c = page(); c.addView(title("Activity", "What you asked and what JARVIS did."))
         val a = Brain.arr("act")
         if (a.length() == 0) c.addView(tv("Nothing yet.", 13f, DIM))
-        else c.addView(pill("Clear") { Brain.p().edit().remove("act").apply(); show(2) })
+        else c.addView(pill("Clear") { Brain.p().edit().remove("act").apply(); show(3) })
         for (i in a.length() - 1 downTo 0) {
             val o = a.getJSONObject(i); val k = card()
             k.addView(tv(o.optString("t"), 11f, DIM)); k.addView(tv("You: " + o.optString("u"), 14f, CY).apply { setPadding(0, dp(4), 0, dp(4)) }); k.addView(tv(o.optString("a"), 14f))
@@ -499,7 +517,7 @@ class MainActivity : Activity() {
         k.addView(tv(label, 15f).apply { setPadding(0, dp(10), 0, 0) })
         val row = LinearLayout(this).apply { gravity = Gravity.START }
         val cur = Brain.p().getFloat(key, def)
-        for ((n, v) in opts) row.addView(pill(n, Math.abs(cur - v) < 0.01f) { Brain.p().edit().putFloat(key, v).apply(); show(3) })
+        for ((n, v) in opts) row.addView(pill(n, Math.abs(cur - v) < 0.01f) { Brain.p().edit().putFloat(key, v).apply(); show(4) })
         k.addView(row)
     }
 
@@ -507,7 +525,7 @@ class MainActivity : Activity() {
         val c = page(); c.addView(title("Settings", ""))
         var k = sec(c, "AI engine")
         k.addView(tv("Gemini, OpenAI, Claude, Groq, OpenRouter, DeepSeek, Mistral, xAI, Together, Perplexity, Cerebras, NVIDIA, Fireworks, SambaNova, Cohere, Qwen, Kimi, GLM, Hugging Face, GitHub Models, Ollama and any OpenAI-compatible URL. Change it here if one is busy.", 12f, DIM).apply { setPadding(0, 0, 0, dp(8)) })
-        engineForm(k) { show(3) }
+        engineForm(k) { show(4) }
 
         k = sec(c, "Microphone engine")
         val plan = Llm.sttPlan()
@@ -520,10 +538,10 @@ class MainActivity : Activity() {
         val names = listOf("auto" to "Auto (best for your AI)", "gemini" to "Gemini", "openai" to "OpenAI Whisper", "groq" to "Groq Whisper", "android" to "Phone recognizer")
         val curS = Brain.p().getString("sttprov", "auto") ?: "auto"
         k.addView(pill("Engine: " + (names.firstOrNull { it.first == curS }?.second ?: "Auto") + "  ▾") {
-            AlertDialog.Builder(this).setTitle("Microphone engine").setItems(names.map { it.second }.toTypedArray()) { _, w -> Brain.p().edit().putString("sttprov", names[w].first).apply(); show(3) }.show()
+            AlertDialog.Builder(this).setTitle("Microphone engine").setItems(names.map { it.second }.toTypedArray()) { _, w -> Brain.p().edit().putString("sttprov", names[w].first).apply(); show(4) }.show()
         })
         val sk = field("Voice key (only if different from the AI key)").apply { setText(Brain.p().getString("sttkey", "")); isSingleLine = true }
-        k.addView(sk); k.addView(pill("Save voice key") { Brain.p().edit().putString("sttkey", sk.text.toString().trim()).apply(); show(3) })
+        k.addView(sk); k.addView(pill("Save voice key") { Brain.p().edit().putString("sttkey", sk.text.toString().trim()).apply(); show(4) })
 
         k = sec(c, "Assistant voice")
         choices(k, "Speed", "rate", 1.05f, listOf("Slow" to 0.85f, "Normal" to 1.05f, "Fast" to 1.3f, "Faster" to 1.55f))
@@ -541,7 +559,7 @@ class MainActivity : Activity() {
         k = sec(c, "Appearance")
         item(k, "Face", if (Brain.p().getString("avatar", "") == "photo") "Your photo" else "Glowing orb", null)
         k.addView(pill("Choose a photo", true) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 77) })
-        k.addView(pill("Use the orb") { Brain.p().edit().putString("avatar", "orb").apply(); show(3) })
+        k.addView(pill("Use the orb") { Brain.p().edit().putString("avatar", "orb").apply(); show(4) })
 
         k = sec(c, "Conversation")
         sw(k, "Friendly mode", "JARVIS talks like a close, cheerful friend.", "friendly", true)
@@ -576,7 +594,7 @@ class MainActivity : Activity() {
         perm(k, "Display over other apps", "For the floating orb.", Settings.canDrawOverlays(this)) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         perm(k, "Phone control", "Read your screen, tap, type and scroll inside apps when you ask. Private apps are blocked.", JarvisService.i != null) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         item(k, "Live screen monitoring", if (ScreenShareService.active) "ON · JARVIS can inspect the shared display during an AI task." else "OFF · Start only when you want JARVIS to see the display.", pill(if (ScreenShareService.active) "Stop sharing" else "Start screen sharing", true) {
-            if (ScreenShareService.active) { ScreenShareService.stop(this); Tools.toast("Screen sharing stopped."); show(3) }
+            if (ScreenShareService.active) { ScreenShareService.stop(this); Tools.toast("Screen sharing stopped."); show(4) }
             else {
                 val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 startActivityForResult(mgr.createScreenCaptureIntent(), screenShareRequest)
@@ -596,7 +614,7 @@ class MainActivity : Activity() {
             Tools.toast("Checking…")
             Thread {
                 try { Updater.remote(this) } catch (e: Exception) {}
-                try { val n = Updater.check(this); Tools.toast(if (n) "New build ready" else "You are up to date"); runOnUiThread { show(3) } } catch (e: Exception) { Tools.toast("Could not check: " + e.message) }
+                try { val n = Updater.check(this); Tools.toast(if (n) "New build ready" else "You are up to date"); runOnUiThread { show(4) } } catch (e: Exception) { Tools.toast("Could not check: " + e.message) }
             }.start()
         })
         if (Updater.newVersion > cur) k.addView(pill("Update now", true) { doUpdate() })
@@ -607,7 +625,7 @@ class MainActivity : Activity() {
 
         k = sec(c, "Privacy")
         val m = Brain.mem()
-        item(k, "What it knows", if (m.isEmpty()) "Nothing yet." else m, pill("Forget") { Brain.p().edit().remove("mem").apply(); show(3) })
+        item(k, "What it knows", if (m.isEmpty()) "Nothing yet." else m, pill("Forget") { Brain.p().edit().remove("mem").apply(); show(4) })
         item(k, "What leaves the phone", "Only what you ask goes to your AI. Screen text is included when Phone control is enabled; screen images are shared only while you explicitly enable Live screen monitoring and ask JARVIS to perform a task.", null)
         item(k, "Standby", "While waiting, JARVIS only listens for the end of your sentence. The AI is called only after you speak.", null)
         return scroll(c)

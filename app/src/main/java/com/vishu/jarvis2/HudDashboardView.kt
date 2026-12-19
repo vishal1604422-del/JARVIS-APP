@@ -24,6 +24,8 @@ class HudDashboardView(context: Context) : View(context) {
     private val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 38)
     private var phase = 0f
     private var last = 0L
+    private var pressed = false
+    private val camera3d = Camera()
     private val cyan = Color.rgb(91,225,255)
     private val violet = Color.rgb(190,112,255)
     private val pink = Color.rgb(255,83,202)
@@ -40,6 +42,7 @@ class HudDashboardView(context: Context) : View(context) {
         super.onDraw(c)
         c.save()
         c.scale(width/360f,height/420f)
+        if (pressed) c.translate(0f, 2.5f)
         val now=System.nanoTime()
         phase += if(last==0L) .016f else ((now-last)/1e9f).coerceIn(0f,.05f)
         last=now
@@ -67,7 +70,7 @@ class HudDashboardView(context: Context) : View(context) {
         txt(c,"VOICE INTERFACE",198f,29f,9f,violet,true)
         txt(c,stateLabel,198f,47f,11f,Color.WHITE,true)
         txt(c,"TAP CORE TO CONTROL",198f,62f,7f,muted,false)
-        wave(c,198f,73f,140f,6f,violet,phase)
+        wave(c,198f,73f,140f,6f,violet,phase,Brain.speaking)
 
         panel(c,12f,96f,116f,194f,violet)
         txt(c,"CORE STATUS",21f,113f,7f,violet,true)
@@ -87,6 +90,17 @@ class HudDashboardView(context: Context) : View(context) {
         txt(c,networkLabel.take(14),253f,191f,6f,Color.WHITE,false)
 
         val cx=180f;val cy=236f;val r=73f
+        // Perspective tilt gives the holographic core layered 3D depth.
+        c.save()
+        camera3d.save()
+        camera3d.rotateX(18f + 2.5f * sin(phase * .7f))
+        camera3d.rotateY(11f * sin(phase * .45f))
+        val matrix3d = Matrix()
+        camera3d.getMatrix(matrix3d)
+        camera3d.restore()
+        matrix3d.preTranslate(-cx, -cy)
+        matrix3d.postTranslate(cx, cy)
+        c.concat(matrix3d)
         p.style=Paint.Style.FILL
         p.shader=RadialGradient(cx,cy,r*1.8f,intArrayOf(a(violet,78),a(pink,25),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
         c.drawCircle(cx,cy,r*1.8f,p);p.shader=null
@@ -114,10 +128,11 @@ class HudDashboardView(context: Context) : View(context) {
         p.style=Paint.Style.FILL
         txt(c,"NEURAL CORE",180f,329f,8f,cyan,true,Paint.Align.CENTER)
         txt(c,"TAP  •  VOICE CONTROL",180f,342f,7f,muted,false,Paint.Align.CENTER)
+        c.restore()
 
         panel(c,12f,358f,228f,406f,pink)
         txt(c,"AUDIO RESPONSE",21f,374f,7f,pink,true)
-        wave(c,21f,390f,198f,10f,pink,phase*1.4f)
+        wave(c,21f,390f,198f,10f,pink,phase*1.4f,Brain.speaking)
         panel(c,240f,358f,348f,406f,violet)
         txt(c,"QUICK ACTION",249f,374f,7f,violet,true)
         txt(c,"MIC  •  CHAT  •  TOOLS",249f,390f,6f,Color.WHITE,false)
@@ -140,18 +155,30 @@ class HudDashboardView(context: Context) : View(context) {
         p.shader=LinearGradient(x,y,x+w*v.coerceIn(0f,1f),y,col,a(col,100),Shader.TileMode.CLAMP)
         c.drawRoundRect(x,y,x+w*v.coerceIn(0f,1f),y+3f,2f,2f,p);p.shader=null
     }
-    private fun wave(c:Canvas,x:Float,y:Float,w:Float,h:Float,col:Int,t:Float){
+    private fun wave(c:Canvas,x:Float,y:Float,w:Float,h:Float,col:Int,t:Float,active:Boolean){
         p.style=Paint.Style.STROKE;p.strokeWidth=1.15f;p.color=a(col,190)
-        for(i in 0 until 52){val xx=x+w*i/52f;val v=.18f+.82f*abs(sin(i*.57f+t))*abs(cos(i*.19f-t*.4f));c.drawLine(xx,y-h*v,xx,y+h*v,p)}
+        for(i in 0 until 52){
+            val xx=x+w*i/52f
+            // Idle stays nearly flat; animated peaks only appear while JARVIS speaks.
+            val v=if(active) .18f+.82f*abs(sin(i*.57f+t))*abs(cos(i*.19f-t*.4f)) else .035f
+            c.drawLine(xx,y-h*v,xx,y+h*v,p)
+        }
         p.style=Paint.Style.FILL
     }
     override fun onTouchEvent(e:MotionEvent):Boolean{
-        if(e.action==MotionEvent.ACTION_UP){
-            val x=e.x/width.coerceAtLeast(1)*360f;val y=e.y/height.coerceAtLeast(1)*420f
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP2,65)
-            onAction?.invoke(when{y in 195f..350f&&x in 125f..235f->"core";x<125f&&y in 90f..205f->"voice";x>235f&&y in 90f..205f->"device";y>350f->"quick";else->"status"})
-            performClick()
-        };return true
+        when(e.action){
+            MotionEvent.ACTION_DOWN -> { pressed = true; invalidate(); return true }
+            MotionEvent.ACTION_CANCEL -> { pressed = false; invalidate(); return true }
+            MotionEvent.ACTION_UP -> {
+                pressed = false; invalidate()
+                val x=e.x/width.coerceAtLeast(1)*360f;val y=e.y/height.coerceAtLeast(1)*420f
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP2,65)
+                onAction?.invoke(when{y in 195f..350f&&x in 125f..235f->"core";x<125f&&y in 90f..205f->"voice";x>235f&&y in 90f..205f->"device";y>350f->"quick";else->"status"})
+                performClick()
+                return true
+            }
+        }
+        return true
     }
     override fun performClick():Boolean{super.performClick();return true}
     override fun onDetachedFromWindow(){super.onDetachedFromWindow();tone.release()}
