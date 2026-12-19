@@ -104,7 +104,7 @@ object Updater {
     /** remote.json in the repo: {"prompt":"extra rules","skills":[{"name":"good night","steps":"time; battery"}],"notice":"text"} */
     fun remote(ctx: Context) {
         val p = ctx.getSharedPreferences("j", 0)
-        if (System.currentTimeMillis() - p.getLong("remote_at", 0) < 6 * 3600 * 1000) return
+        if (System.currentTimeMillis() - p.getLong("remote_at", 0) < 90 * 1000) return
         val j = JSONObject(get("https://raw.githubusercontent.com/$OWNER/$REPO/main/remote.json"))
         p.edit().putString("remote_prompt", j.optString("prompt", "")).putString("remote_skills", (j.optJSONArray("skills") ?: JSONArray()).toString())
             .putString("remote_notice", j.optString("notice", "")).putLong("remote_at", System.currentTimeMillis()).apply()
