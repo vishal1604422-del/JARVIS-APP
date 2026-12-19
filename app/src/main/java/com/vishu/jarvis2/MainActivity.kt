@@ -161,7 +161,16 @@ class MainActivity : Activity() {
         super.onCreate(b); Brain.init(this); applyRemoteUi(); Brain.unmuteBeeps()
         UpdateCheckWorker.schedule(this)
         window.statusBarColor = BG; window.navigationBarColor = BG
-        if (Brain.key().isEmpty()) onboarding() else shell()
+        if (Brain.key().isEmpty()) onboarding() else {
+            shell()
+            // Android 13+ blocks update notifications until the user grants this permission.
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !Brain.p().getBoolean("update_notification_permission_asked", false)) {
+                Brain.p().edit().putBoolean("update_notification_permission_asked", true).apply()
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 804)
+            }
+        }
     }
     override fun onResume() {
         super.onResume()
