@@ -8,7 +8,7 @@ object Agent {
 
     private const val SYS = """You control an Android phone for the user, one step at a time. You get a GOAL, your PREVIOUS steps and the current SCREEN as lines "id|kind|label".
 Reply ONLY with JSON: {"say":"one short sentence","done":false,"action":{"type":"click","id":0,"text":""}}
-action.type is one of: click (needs id), type (needs id of an input and text), enter (needs id of the input: presses the keyboard send/enter key), scroll, back, home, open_app (text = app name), wait.
+action.type is one of: click (needs id), tap_xy (needs x and y from 0 to 1000 plus text describing the visible target), type (needs id of an input and text), enter (needs id of the input: presses the keyboard send/enter key), scroll, back, home, open_app (text = app name), wait. Use tap_xy only when the screenshot is available and the target has no usable accessibility node.
 Pick exactly one action per turn. When the goal is finished set done=true and say the result in a short sentence. If you cannot continue, set done=true and say why.
 To send a message: open the app, open the right chat, type the text in the input, then click the send button (or use enter if there is no visible send button). After sending, check the screen shows your message before setting done=true. If a contact is not found, search for the name in the app's search box.
 Never press buttons that pay, buy, transfer money, place an order or delete an account: set done=true and tell the user to do that step. Never type passwords or one-time codes."""
@@ -41,6 +41,13 @@ Never press buttons that pay, buy, transfer money, place an order or delete an a
                         val label = (node?.text ?: node?.contentDescription ?: "").toString()
                         if (money.containsMatchIn(label)) { result = "I stopped before \"$label\". Please do that last step yourself."; break }
                         if (node == null || !s.clickNode(node)) log.add("click $id failed") else log.add("clicked $label")
+                    }
+                    "tap_xy" -> {
+                        val x = act.optInt("x", -1); val y = act.optInt("y", -1)
+                        if (money.containsMatchIn(text)) { result = "I stopped before \"$text\". Please do that last step yourself."; break }
+                        if (!ScreenShareService.active || ScreenShareService.latestJpeg == null) log.add("visual tap needs live screen sharing")
+                        else if (x !in 0..1000 || y !in 0..1000 || !s.tapNormalized(x, y)) log.add("visual tap failed")
+                        else log.add("tapped visual target: " + text.take(60))
                     }
                     "type" -> { if (node != null && s.setNodeText(node, text)) log.add("typed into $id") else log.add("type $id failed") }
                     "enter" -> { if (node != null && s.pressEnter(node)) log.add("pressed enter") else log.add("enter failed") }
