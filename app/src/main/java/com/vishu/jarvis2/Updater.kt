@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,6 +33,18 @@ object Updater {
         if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
     } catch (e: Exception) { 0L }
 
+    /** Returns the signing certificates used by an installed or downloaded APK. */
+    private fun signerSet(info: PackageInfo): Set<String> {
+        return if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val signing = info.signingInfo ?: return emptySet()
+            val signatures = if (signing.hasMultipleSigners()) signing.apkContentsSigners else signing.signingCertificateHistory
+            signatures.map { it.toCharsString() }.toSet()
+        } else {
+            @Suppress("DEPRECATION")
+            (info.signatures ?: emptyArray()).map { it.toCharsString() }.toSet()
+        }
+    }
+
     /** True when a newer APK exists in the latest GitHub release. Call off the main thread. */
     fun check(ctx: Context): Boolean {
         val j = JSONObject(get("https://api.github.com/repos/$OWNER/$REPO/releases/latest"))
@@ -47,7 +61,9 @@ object Updater {
         val url = apkUrl
         if (url.isBlank()) { progress("Update link missing. Check for updates again."); return }
         if (!ctx.packageManager.canRequestPackageInstalls()) {
-            progress("Allow installing apps from JARVIS, then tap Update again.")
+            ctx.getSharedPreferences("jarvis_update", Context.MODE_PRIVATE).edit()
+                .putBoolean("resume_after_install_permission", true).apply()
+            progress("One-time Android permission needed. Return to JARVIS after allowing installs; the download will resume automatically.")
             Tools.launch(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)))
             return
         }
@@ -72,6 +88,13 @@ object Updater {
             val archive = ctx.packageManager.getPackageArchiveInfo(f.absolutePath, 0)
                 ?: throw Exception("Downloaded file is not a valid Android APK.")
             if (archive.packageName != ctx.packageName) throw Exception("This update belongs to a different app package.")
+            val signingFlag = if (android.os.Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val installedInfo = ctx.packageManager.getPackageInfo(ctx.packageName, signingFlag)
+            val installedSigners = signerSet(installedInfo)
+            val downloadedSigners = signerSet(archive)
+            if (installedSigners.isNotEmpty() && downloadedSigners.isNotEmpty() && installedSigners != downloadedSigners) {
+                throw Exception("Signing key mismatch. Android cannot update this installation with the downloaded APK. A matching original signing key is required.")
+            }
             val downloadedCode = if (android.os.Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
             if (downloadedCode <= current(ctx)) {
                 throw Exception("Downloaded build $downloadedCode is not newer than installed build ${current(ctx)}.")
