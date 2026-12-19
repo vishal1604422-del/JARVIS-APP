@@ -34,8 +34,7 @@ object SafetyGuard {
     @Volatile var pending: String? = null
 
     private val risky = listOf(
-        "delete", "डिलीट", "हटा", "factory reset", "फैक्ट्री", "format", "uninstall", "अनइंस्टॉल",
-        "send money", "पैसे भेज", "paise bhej", "payment", "पेमेंट", "transfer", "ट्रांसफर", "pay "
+        "delete", "डिलीट", "हटा", "factory reset", "फैक्ट्री", "format", "uninstall", "अनइंस्टॉल"
     )
     private val yes = setOf("haan", "han", "ha", "yes", "हाँ", "हां", "हा", "ok", "okay", "confirm", "theek", "ठीक")
     private val no = setOf("nahi", "nahin", "no", "नहीं", "ना", "cancel", "ruko", "रुको", "mat", "मत")
@@ -74,6 +73,16 @@ object PhoneCommands {
         val app = ctx.applicationContext
         val t = norm(raw)
         if (t.isEmpty()) return null
+
+        // JARVIS intentionally has no payment/transfer execution feature.
+        // Keep this separate from ordinary phone commands so unrelated actions remain available.
+        val paymentIntent = Regex(
+            "(\\b(pay|payment|pay now|checkout|purchase|buy now|send money|transfer money|upi payment)\\b|पेमेंट|भुगतान|पैसे भेज|रुपये भेज|ट्रांसफर करो)",
+            RegexOption.IGNORE_CASE
+        )
+        if (paymentIntent.containsMatchIn(t)) {
+            return "पेमेंट या पैसे ट्रांसफर करने की सुविधा JARVIS में बंद है। बाकी सामान्य फोन कमांड उपलब्ध हैं।"
+        }
 
         val p = SafetyGuard.pending
         if (p != null) {

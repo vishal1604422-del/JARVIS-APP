@@ -11,7 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 class JarvisService : AccessibilityService() {
     companion object { var i: JarvisService? = null }
-    private val blocked = listOf("settings", "bank", "upi", "paytm", "phonepe", "gpay", "paisa", "wallet", "password", "authenticator")
+    private val blocked = listOf("bank", "upi", "paytm", "phonepe", "gpay", "paisa", "wallet", "password", "authenticator")
 
     override fun onServiceConnected() { i = this }
     override fun onUnbind(intent: android.content.Intent?): Boolean { i = null; return super.onUnbind(intent) }
