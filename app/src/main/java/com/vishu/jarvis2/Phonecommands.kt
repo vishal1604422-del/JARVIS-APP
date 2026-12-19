@@ -74,6 +74,10 @@ object PhoneCommands {
         val t = norm(raw)
         if (t.isEmpty()) return null
 
+        // Handle an explicit app-launch request before checking payment-related words.
+        // Opening the Google Pay app is allowed; this does not perform a payment.
+        openByName(app, t)?.let { return it }
+
         // JARVIS intentionally has no payment/transfer execution feature.
         // Keep this separate from ordinary phone commands so unrelated actions remain available.
         val paymentIntent = Regex(
@@ -772,10 +776,10 @@ object PhoneCommands {
     // ---------------------------------------------------------------- open apps by name
 
     private fun openByName(ctx: Context, t: String): String? {
-        if (!has(t, "open ", "kholo", "khol do", "खोलो", "खोल दो", "launch", "start ", "चालू करो", "chalu karo")) return null
+        if (!has(t, "open ", "open app", "kholo", "khol", "khol do", "kholna", "खोल", "खोलो", "खोल दो", "खोलना", "launch", "start ", "चालू करो", "chalu karo")) return null
         val name = strip(
             t,
-            setOf("open", "kholo", "khol", "do", "karo", "launch", "start", "app", "ऐप", "एप", "खोलो", "खोल", "दो",
+            setOf("open", "kholo", "khol", "kholna", "do", "karo", "launch", "start", "app", "ऐप", "एप", "खोलो", "खोल", "खोलना", "दो",
                 "करो", "चालू", "chalu", "ko", "को", "please")
         )
         if (name.isEmpty()) return null
@@ -786,6 +790,11 @@ object PhoneCommands {
         val q = name.trim()
         if (q.isEmpty()) return null
         val pm = ctx.packageManager
+        val alias = q.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
+        if (alias in setOf("google pay", "g pay", "gpay")) {
+            val direct = pm.getLaunchIntentForPackage("com.google.android.apps.nbu.paisa.user")
+            if (direct != null && start(ctx, direct)) return "Google Pay खोल रहा हूँ"
+        }
         val list = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         var best: android.content.pm.ResolveInfo? = null
         var bestScore = 0.0
