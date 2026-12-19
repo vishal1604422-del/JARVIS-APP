@@ -47,7 +47,7 @@ jobs:
           echo "Persistent keystore and alias validated."
       - name: Build
         env:
-          ANDROID_KEYSTORE_PATH: app/jarvis-signing.jks
+          ANDROID_KEYSTORE_PATH: jarvis-signing.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_RELEASE_STORE_PASSWORD_2026 }}
           ANDROID_KEY_ALIAS: ${{ secrets.JARVIS_RELEASE_KEY_ALIAS_2026 }}
           ANDROID_KEY_PASSWORD: ${{ secrets.JARVIS_RELEASE_KEY_PASSWORD_2026 }}
