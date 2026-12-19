@@ -1,0 +1,8 @@
+name = "jarvis-auth-api"
+main = "worker.js"
+compatibility_date = "2026-12-19"
+
+[[d1_databases]]
+binding = "USERS_DB"
+database_name = "jarvis-users"
+database_id = "18ecde42-cba9-410c-88f9-a2b5ada6dd75"
