@@ -282,38 +282,14 @@ class MainActivity : Activity() {
         setContentView(scroll(c).apply { setBackgroundColor(BG) })
     }
 
-    // ---------- shell: content + bottom bar with LIVE button ----------
+    // ---------- shell: full-screen ChatGPT-style workspace; navigation lives in the top menu ----------
     private fun shell() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(0, 0, 0, 0) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val fl = FrameLayout(this); content = fl
-        root.addView(fl, LinearLayout.LayoutParams(-1, 0, 1f))
-        val nav = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(5), dp(8), dp(8))
-            background = GradientDrawable().apply { setColor(Color.BLACK) }
-            elevation = dp(12).toFloat()
-        }
+        root.addView(fl, FrameLayout.LayoutParams(-1, -1))
         navs.clear()
-        fun item(label: String, i: Int): TextView = tv(label, 22f, DIM).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13))
-            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); tapBeep(); show(i) }
-        }
-        val labels = listOf("⌂", "▤", "✧", "◷", "⚙")
-        for (i in labels.indices) {
-            val v = item(labels[i], i); navs.add(v)
-            nav.addView(v, LinearLayout.LayoutParams(0, -2, 1f))
-            if (i == 1) {
-                val live = tv("●", 18f, Color.WHITE).apply {
-                    gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.1f
-                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF5EE7FF.toInt(), 0xFF8C6BFF.toInt())).apply { shape = GradientDrawable.OVAL }
-                    setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tapBeep(); toggleLive() }
-                }
-                liveB = live
-                nav.addView(live, LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(8), 0, dp(8), 0) })
-            }
-        }
-        root.addView(nav); setContentView(root)
-        if (!Brain.flag("setup", false)) { Brain.p().edit().putBoolean("setup", true).apply(); show(4) } else show(0)
+        setContentView(root)
+        if (!Brain.flag("setup", false)) { Brain.p().edit().putBoolean("setup", true).apply(); show(4) } else show(1)
         checkUpdates()
     }
 
@@ -418,9 +394,25 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(10))
         }
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(tv("J A R V I S", 14f, CY).apply { letterSpacing = 0.24f }, LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(tv("CHAT", 10f, DIM))
-        root.addView(head, lp(-1, dp(42)))
+        val menu = tv("J A R V I S  ▾", 15f, Color.WHITE).apply {
+            letterSpacing = 0.18f
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("JARVIS")
+                    .setItems(arrayOf("New chat", "Automations", "Activity", "Settings")) { _, which ->
+                        when (which) { 0 -> show(1); 1 -> show(2); 2 -> show(3); else -> show(4) }
+                    }.show()
+            }
+        }
+        head.addView(menu, LinearLayout.LayoutParams(0, -2, 1f))
+        val live = tv(if (Brain.on) "● STOP" else "● LIVE", 12f, CY).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+            background = shape(0xFF101010.toInt(), 0xFF303030.toInt(), 24)
+            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tapBeep(); toggleLive() }
+        }
+        liveB = live
+        head.addView(live)
+        root.addView(head, lp(-1, dp(48)))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
         hChat = box
         val sc = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.BLACK); addView(box) }
