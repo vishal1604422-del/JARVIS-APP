@@ -84,8 +84,9 @@ object Updater {
             if (!f.exists() || f.length() < 500_000L || (expected > 0 && f.length() != expected)) {
                 throw Exception("APK download incomplete (${f.length()} bytes). Please retry on a stable connection.")
             }
+            val signingFlag = if (android.os.Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
             @Suppress("DEPRECATION")
-            val archive = ctx.packageManager.getPackageArchiveInfo(f.absolutePath, 0)
+            val archive = ctx.packageManager.getPackageArchiveInfo(f.absolutePath, signingFlag)
                 ?: throw Exception("Downloaded file is not a valid Android APK.")
             if (archive.packageName != ctx.packageName) throw Exception("This update belongs to a different app package.")
             val signingFlag = if (android.os.Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
