@@ -313,8 +313,11 @@ object VoiceCommands {
             return "A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z"
 
         // ----- stop talking, reply on/off, short/long
-        if (has(t, "chup raho", "चुप रहो", "chup ho jao", "चुप हो जाओ", "stop talking", "bolna roko", "बोलना रोको")) {
+        if (has(t, "chup raho", "चुप रहो", "chup ho jao", "चुप हो जाओ", "chup ho ja", "चुप हो जा", "khamosh ho ja", "खामोश हो जा", "stop talking", "bolna roko", "बोलना रोको")) {
+            // Explicit user command: enter standby but keep the always-on listener running.
+            v.awake = false
             v.stop()
+            v.onState?.invoke("sleeping")
             return ""
         }
         if (has(t, "bolna band", "बोलना बंद", "voice reply off", "maun raho", "मौन रहो")) {
