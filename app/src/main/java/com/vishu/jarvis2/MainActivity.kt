@@ -160,7 +160,7 @@ class MainActivity : Activity() {
 
     private fun checkUpdates() {
         val p = Brain.p()
-        if (System.currentTimeMillis() - p.getLong("upd_at", 0) < 30 * 60 * 1000) return
+        if (System.currentTimeMillis() - p.getLong("upd_at", 0) < 90 * 1000) return
         p.edit().putLong("upd_at", System.currentTimeMillis()).apply()
         Thread {
             try { Updater.remote(this) } catch (e: Exception) {}
