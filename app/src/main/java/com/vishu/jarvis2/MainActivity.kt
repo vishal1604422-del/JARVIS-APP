@@ -66,8 +66,8 @@ class MainActivity : Activity() {
     }
 
     private val ui: (String) -> Unit = { s ->
-        hState?.text = if (s == "Standby" && Brain.on) "Listening" else s
-        hSub?.text = if (Brain.on) "Live · talk any time" else "Tap LIVE and just talk"
+        hState?.text = if (s == "Standby" && !Brain.on) (Brain.p().getString("ui_home_title", "STANDBY") ?: "STANDBY") else if (s == "Standby" && Brain.on) "Listening" else s
+        hSub?.text = if (Brain.on) "Live · talk any time" else (Brain.p().getString("ui_home_subtitle", "Tap LIVE and just talk") ?: "Tap LIVE and just talk")
         orbV?.amp = when (s) { "Speaking" -> 0.12f; "Listening" -> 0.07f; "Thinking" -> 0.1f; else -> 0.04f }
         hudView?.stateLabel = if (Brain.on) s else "STANDBY"
         liveB?.text = if (Brain.on) "STOP" else "LIVE"
