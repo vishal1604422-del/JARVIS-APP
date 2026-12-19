@@ -1,8 +1,22 @@
 {
   "prompt": "",
   "skills": [
-    { "name": "good night", "steps": "battery; alarm 6:30 am" }
+    {
+      "name": "good night",
+      "steps": "battery; alarm 6:30 am"
+    }
   ],
-  "notice": ""
+  "notice": "",
+  "ui": {
+    "brand": "J A R V I S",
+    "homeTitle": "STANDBY",
+    "homeSubtitle": "Tap LIVE and just talk",
+    "accent": "#5EE7FF",
+    "secondary": "#B07CFF",
+    "quickActions": [
+      "torch",
+      "battery",
+      "time"
+    ]
+  }
 }
-
