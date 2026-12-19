@@ -12,6 +12,8 @@ import android.os.Build
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -57,10 +59,15 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     companion object {
         fun schedule(context: Context) {
             val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            val work = WorkManager.getInstance(context.applicationContext)
+            val immediate = OneTimeWorkRequestBuilder<UpdateCheckWorker>()
+                .setConstraints(constraints)
+                .build()
+            work.enqueueUniqueWork("jarvis_update_check_now", ExistingWorkPolicy.KEEP, immediate)
             val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(6, TimeUnit.HOURS)
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+            work.enqueueUniquePeriodicWork(
                 "jarvis_background_update_check", ExistingPeriodicWorkPolicy.KEEP, request
             )
         }
