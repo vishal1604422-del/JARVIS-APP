@@ -219,6 +219,8 @@ object Brain {
         if (t.isEmpty()) return
         val q = Tools.quick(t)
         if (q != null) { if (q.isEmpty()) idle() else done(t, q); return }
+        val phone = PhoneCommands.run(app, t)
+        if (phone != null) { if (phone.isEmpty()) idle() else done(t, phone); return }
         val steps = routineFor(t)
         if (steps != null) { runRoutine(t, steps); return }
         val reply = say.ifBlank { "Okay" }
@@ -251,6 +253,8 @@ object Brain {
         if (was) interrupt()
         val q = Tools.quick(t)
         if (q != null) { if (q.isEmpty()) { if (!was) resume() } else done(t, q); return }
+        val phone = PhoneCommands.run(app, t)
+        if (phone != null) { if (phone.isEmpty()) { if (!was) resume() } else done(t, phone); return }
         val steps = routineFor(t)
         if (steps != null) { runRoutine(t, steps); return }
         ask(t, t)
