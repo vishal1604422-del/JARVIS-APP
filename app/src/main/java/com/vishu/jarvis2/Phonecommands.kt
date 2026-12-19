@@ -92,7 +92,23 @@ object PhoneCommands {
         meta(ctx, t) ?: notes(ctx, t) ?: info(ctx, t) ?: notif(ctx, t) ?: torch(ctx, t) ?: dnd(ctx, t)
             ?: volume(ctx, t) ?: brightness(ctx, t) ?: findPhone(ctx, t) ?: alarmTimer(ctx, t)
             ?: social(ctx, t) ?: places(ctx, t) ?: web(ctx, t) ?: media(ctx, t) ?: apps(ctx, t)
-            ?: screenControl(ctx, t) ?: settingsScreens(ctx, t) ?: openByName(ctx, t)
+            ?: screenControl(ctx, t) ?: settingsScreens(ctx, t) ?: openByName(ctx, t) ?: extraSkillCommands(t)
+
+    // The extra 50+ offline commands were present as skill packs but were not connected
+    // to the live voice router. Run them only after the primary phone-command handlers.
+    private fun extraSkillCommands(t: String): String? {
+        Skills.match(t)?.let { return it }
+        for (skill in Skills2.build()) {
+            val match = skill.re.find(t) ?: continue
+            try {
+                val result = skill.run(t, match)
+                if (result != null) return result
+            } catch (e: Exception) {
+                return "यह कमांड पूरा नहीं हो पाया: " + (e.message ?: "unknown error")
+            }
+        }
+        return null
+    }
 
     // ---------------------------------------------------------------- helpers
 
