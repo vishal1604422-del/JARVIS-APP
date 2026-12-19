@@ -11,16 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-
       - name: Validate persistent signing secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -31,15 +28,23 @@ jobs:
           set -euo pipefail
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!name}" ]; then
-              echo "::error::Required persistent signing secret is missing: $name. Refusing to publish an APK that may not update existing installs."
+              echo "::error::Required persistent signing secret is missing: $name."
               exit 1
             fi
           done
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/jarvis-signing.jks
-          test -s app/jarvis-signing.jks
-          keytool -list -keystore app/jarvis-signing.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
-          echo "Persistent signing key validated."
-
+          if ! echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/jarvis-signing.jks 2>/dev/null || [ ! -s app/jarvis-signing.jks ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not valid Base64 keystore data."
+            exit 1
+          fi
+          if ! keytool -list -keystore app/jarvis-signing.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::Keystore file decoded, but ANDROID_KEYSTORE_PASSWORD is incorrect or the keystore is invalid."
+            exit 1
+          fi
+          if ! keytool -list -keystore app/jarvis-signing.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Keystore password is accepted, but ANDROID_KEY_ALIAS was not found."
+            exit 1
+          fi
+          echo "Persistent keystore and alias validated."
       - name: Build
         env:
           ANDROID_KEYSTORE_PATH: app/jarvis-signing.jks
@@ -52,12 +57,10 @@ jobs:
             grep -E '^e: ' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' | head -20 | while read -r l; do echo "::error::$l"; done
             exit 1
           }
-
       - uses: actions/upload-artifact@v4
         with:
           name: JARVIS-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-
       - name: Publish release (the app updates itself from here)
         uses: softprops/action-gh-release@v2
         with:
