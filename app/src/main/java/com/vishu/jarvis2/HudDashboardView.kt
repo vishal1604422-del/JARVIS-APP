@@ -122,7 +122,8 @@ class HudDashboardView(context: Context) : View(context) {
         txt(c,"QUICK ACTION",249f,374f,7f,violet,true)
         txt(c,"MIC  •  CHAT  •  TOOLS",249f,390f,6f,Color.WHITE,false)
         c.restore()
-        postInvalidateOnAnimation()
+        // Full-rate redraw is only useful while voice is active; idle HUD uses a light refresh.
+        postInvalidateDelayed(if (Brain.on || stateLabel != "STANDBY") 33L else 120L)
     }
     private fun panel(c:Canvas,l:Float,t:Float,r:Float,b:Float,col:Int){
         p.style=Paint.Style.FILL;p.shader=LinearGradient(l,t,r,b,intArrayOf(0xCC10172B.toInt(),0xAA090D1B.toInt()),null,Shader.TileMode.CLAMP)
