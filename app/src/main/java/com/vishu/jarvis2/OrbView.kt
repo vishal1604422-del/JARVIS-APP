@@ -1,6 +1,5 @@
 package com.vishu.jarvis2
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.view.View
@@ -15,13 +14,9 @@ class OrbView(c: Context) : View(c) {
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val path = Path(); private val clip = Path(); private val box = RectF()
     private val d = c.resources.displayMetrics.density
-    init {
-        ValueAnimator.ofFloat(0f, (2 * PI).toFloat()).apply {
-            duration = 6000; repeatCount = ValueAnimator.INFINITE; interpolator = null
-            addUpdateListener { ph = it.animatedValue as Float; invalidate() }
-        }.start()
-    }
     override fun onDraw(cv: Canvas) {
+        // Draw at a controlled cadence instead of running a 60fps ValueAnimator forever.
+        ph += if (Brain.on) 0.040f else 0.025f
         val cx = width / 2f; val cy = height / 2f; val r = min(width, height) * 0.27f
         val a = amp * 8f
         p.shader = RadialGradient(cx, cy, r * 2.3f, intArrayOf(0x555EE7FF, 0x22B07CFF, 0x00000000), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
@@ -61,5 +56,6 @@ class OrbView(c: Context) : View(c) {
             p.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r, intArrayOf(0xFF5EE7FF.toInt(), 0xFFB07CFF.toInt(), 0xFFFF6FB5.toInt()), null, Shader.TileMode.CLAMP)
             cv.drawPath(path, p); p.shader = null
         }
+        postInvalidateDelayed(if (Brain.on) 24L else 40L)
     }
 }
